@@ -35,6 +35,35 @@ const result = parse(source);
 console.log(JSON.stringify(result.ast, null, 2));
 ```
 
+#### Edit `.astro` source without reprinting it
+
+`applyEdits` changes parts of a source string by position and leaves every other character as it was.
+Edits use the `start`/`end` offsets of AST nodes from `parse`.
+
+```js
+import { parse } from "@astrojs/compiler-rs";
+import { applyEdits, insertAfter, replace } from "@astrojs/compiler-rs/utils";
+
+const { ast } = parse(source);
+const imports = ast.frontmatter.program.body.filter((node) => node.type === "ImportDeclaration");
+const card = ast.body.find(
+  (node) => node.type === "JSXElement" && node.openingElement.name.name === "Card",
+);
+
+const { code } = applyEdits(source, [
+  insertAfter(imports.at(-1), '\nimport Panel from "./Panel.astro";'),
+  replace(card.openingElement.name, "Panel"),
+  replace(card.closingElement.name, "Panel"),
+]);
+```
+
+An edit is `{ start, end, text }`; `insertBefore`, `insertAfter`, `replace` and `remove` build one from a node or
+from any `{ start, end }`. All offsets refer to the original source, in any order. Edits must not overlap.
+
+After applying the edits, the result is parsed again. `applyEdits` throws, and returns nothing, if the result
+has parse errors or if code outside the edits is no longer parsed the way it was (for example an inserted
+`<!--` that would comment out the rest of the file). The source itself must parse without errors.
+
 ## Contributing
 
 **New contributors welcome!** Check out our [Contributors Guide](CONTRIBUTING.md) for help getting started.
