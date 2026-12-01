@@ -69,17 +69,30 @@ export function mapResult(
 	return result;
 }
 
+// Source text of each AST returned by `parse()`, so `serialize()` can copy JavaScript from it.
+const sources = new WeakMap<object, string>();
+
+/** The source text `ast` was parsed from, if it came from `parse()` in this module instance. */
+export function sourceOf(ast: object): string | undefined {
+	return sources.get(ast);
+}
+
 /**
  * Map the NAPI `ParseResult` to the public `ParseResult`.
  *
- * The only transformation is parsing the AST JSON string into an object.
+ * Parses the AST JSON string into an object and records `source` for `serialize()`.
  */
-export function mapParseResult(result: {
-	ast: string;
-	diagnostics: CompileResult['diagnostics'];
-}): ParseResult {
+export function mapParseResult(
+	result: {
+		ast: string;
+		diagnostics: CompileResult['diagnostics'];
+	},
+	source: string,
+): ParseResult {
+	const ast = JSON.parse(result.ast);
+	sources.set(ast, source);
 	return {
-		ast: JSON.parse(result.ast),
+		ast,
 		diagnostics: result.diagnostics,
 	};
 }
