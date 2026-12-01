@@ -42,7 +42,7 @@ Edits use the `start`/`end` offsets of AST nodes from `parse`.
 
 ```js
 import { parse } from "@astrojs/compiler-rs";
-import { applyEdits, insertAfter, replaceNode } from "@astrojs/compiler-rs/utils";
+import { applyEdits, insertAfter, replaceNode } from "@astrojs/compiler-rs/edits";
 
 const { ast } = parse(source);
 const imports = ast.frontmatter.program.body.filter((node) => node.type === "ImportDeclaration");
@@ -60,23 +60,17 @@ const { code } = applyEdits(source, [
 An edit is `{ start, end, text }`; `insertBefore`, `insertAfter`, `replaceNode` and `removeNode` build one from a node or
 from any `{ start, end }`. All offsets refer to the original source, in UTF-16 code units, in any order; offset 0 is
 before a byte order mark. Edits must not overlap, but may touch. Several insertions at one offset are applied in array
-order, and an insertion at the start of a replaced range lands before the replacement.
+order, and an insertion at the start of a replaced range lands before the replacement. Invalid arguments (a bad range,
+text that is not a string, overlapping edits) throw a `TypeError`.
 
-After applying the edits, the result is parsed again and returned as `{ code, ast, diagnostics }`, like `parse(code)` plus the code. `applyEdits` throws instead of returning if the result
-has parse errors or if code outside the edits is no longer parsed the way it was (for example an inserted
-`<!--` that would comment out the rest of the file). The source itself must parse without errors.
+The source must parse without errors. After applying the edits, the result is parsed again and returned as
+`{ code, ast, diagnostics }`, like `parse(code)` plus the code; `applyEdits` throws if the result has parse errors. If
+the parser itself fails, the error message starts with "Internal parser failure".
 
-An edit at the edge of a node may become part of that node and of the ancestors that share the edge, so wrapping
-`foo` in `wrap(foo)`, appending `.trim()` or adding an element after the last one in an expression all work. Their
-types, other edges and own data must still match. Such an edit binds by normal operator precedence, not to the node it
-targets: appending ` * c` to `b` in `a + b` gives `a + b * c`. A replacement or removal at a node's edge may drop that
-node (removing ` + b` from `a + b`), but a node that its new text begins or ends must match one in the source, so
-replacing `foo` in `foo(x)` with `new foo` is refused. Text inserted after a node must not start a node that takes in
-the code after it, such as an `if (x)` after a statement; insert it directly before that code instead. Text after a
-statement or class field must not continue it once it reaches a new line, even past comments, and text before one
-must not join it if it ends with a line break.
-Text-only children stay `JSXText` when a rename makes an element raw (`is:raw`, `style`, `textarea`), so such a
-rename is accepted. If the parser itself fails, the error message starts with "Internal parser failure".
+`applyEdits` does not check that code outside the edits is still parsed the way it was. An edit can parse cleanly and
+still change its neighbours: an `if (x)` inserted after a statement takes in the next one, and appending ` * c` to `b`
+in `a + b` gives `a + b * c` by operator precedence. Callers that need that guarantee should check the returned `ast`.
+A stricter, opt-in check is planned.
 
 ## Contributing
 
