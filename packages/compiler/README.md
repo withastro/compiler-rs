@@ -37,7 +37,7 @@ console.log(JSON.stringify(result.ast, null, 2));
 
 #### Serialize an AST back to `.astro`
 
-`serialize` prints an AST from `parse` back to `.astro` source. Markup (elements, attributes, text, comments) is printed from the AST, so it can be edited. JavaScript (frontmatter, expressions, `<script>` content) is copied from the parsed source: JavaScript nodes can be kept, moved or removed, but not edited. The call throws if the output would not parse back to the same AST.
+`serialize` prints an AST from `parse` back to `.astro` source. Markup (elements, attributes, text, comments) is printed from the AST, so it can be edited. JavaScript (frontmatter, expressions, `<script>` content) is copied from the parsed source: JavaScript nodes can be kept, moved or removed, but not edited. The call throws if the output would not parse back to the same AST, and for the AST of a parse with errors. Formatting inside tags is normalised (attribute whitespace, ` />`, `<!DOCTYPE`, and quotes around unquoted values such as `href=/foo/`); everything else prints back byte for byte.
 
 ```js
 import { parse } from "@astrojs/compiler-rs";

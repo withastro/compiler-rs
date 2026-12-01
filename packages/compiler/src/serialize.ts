@@ -57,14 +57,21 @@ const VOID_ELEMENTS = new Set([
  * be edited in place, and children can be added to or removed from it, but it cannot be replaced
  * by a new node.
  *
- * An unchanged AST prints back to its source, except that whitespace between attributes becomes
- * one space, self-closing tags end in ` />`, void elements such as `<br>` print as `<br />`, the
- * doctype prints as `<!DOCTYPE ...>`, and some unquoted attribute values (such as `href=/foo/`)
- * get quotes.
+ * An unchanged AST prints back to its source, except for the formatting inside tags:
+ * - whitespace between the tag name and attributes becomes one space, and whitespace around `=`
+ *   and before `>` (also in closing tags) is dropped;
+ * - self-closing tags end in ` />`, and void elements such as `<br>` print as `<br />`;
+ * - a doctype prints as `<!DOCTYPE value>`;
+ * - an unquoted attribute value that contains `=`, a quote or a backtick, or ends in `/`, gets
+ *   quotes (`e=f=g` prints as `e="f=g"`, `href=/foo/` as `href="/foo/"`).
  *
- * @throws If `ast` is not the root returned by `parse()`; if the output would not parse back to
- * the same AST, for example because a JavaScript node was edited or a text node contains `<` or
- * `{`; or if the AST contains JavaScript and its source text is unknown (pass `options.source`).
+ * Properties the parser does not produce (a walker's `data`, say) are ignored.
+ *
+ * @throws A `TypeError` if `ast` is not the root returned by `parse()` or holds a cycle, such as
+ * `parent` links. An `Error` if `ast` comes from a parse with errors (`parse()` then returns a
+ * placeholder tree); if the output would not parse back to the same AST, for example because a
+ * JavaScript node was edited or a text node contains `<` or `{`; or if the AST contains JavaScript
+ * and its source text is unknown (pass `options.source`).
  *
  * @example
  * ```js
@@ -77,12 +84,20 @@ const VOID_ELEMENTS = new Set([
  * ```
  */
 export function serialize(ast: Node, options: SerializeOptions = {}): string {
-	if (ast?.type !== 'AstroRoot') {
-		throw new Error(
-			`serialize() expects the AstroRoot returned by parse(), not a "${ast?.type ?? ''}" node`,
+	if (ast === null || typeof ast !== 'object') {
+		throw new TypeError(
+			`serialize() expects the AstroRoot returned by parse(), got ${ast === null ? 'null' : typeof ast}`,
 		);
 	}
-	const source = options.source ?? parseInfoOf(ast)?.source;
+	if (ast.type !== 'AstroRoot') {
+		throw new TypeError(
+			`serialize() expects the AstroRoot returned by parse(), not a "${ast.type ?? ''}" node`,
+		);
+	}
+	const info = parseInfoOf(ast);
+	if (info?.hasErrors) throw parseErrorsError();
+	assertAcyclic(ast);
+	const source = options.source ?? info?.source;
 	const output = new Printer(source, options.selfClose ?? true).root(ast);
 
 	const reparsed = parseAstroSync(output);
@@ -90,13 +105,62 @@ export function serialize(ast: Node, options: SerializeOptions = {}): string {
 	if (error) {
 		throw new Error(`serialize() printed source that does not parse: ${error.text}`);
 	}
-	const path = firstDifference(ast, JSON.parse(reparsed.ast));
-	if (path !== undefined) {
+	const difference = firstDifference(ast, JSON.parse(reparsed.ast));
+	if (difference) {
 		throw new Error(
-			`serialize() cannot print this AST faithfully: the output parses differently at \`${path}\`. JavaScript nodes can be kept, moved or removed, but not edited or created, and text cannot contain markup such as "<" or "{"`,
+			`serialize() cannot print this AST faithfully: the output parses differently at \`${difference.path}\` (AST: ${describe(difference.input)}, output: ${describe(difference.output)}). This happens when a JavaScript node was edited or created, since JavaScript is copied from the source text, or when printed markup reads differently, such as text containing "<" or "{".`,
 		);
 	}
 	return output;
+}
+
+/**
+ * `parse()` returns a placeholder tree (a zero-width `<this />`) for source with errors, so its
+ * diagnostics are the signal. A tree that lost them, for example through `structuredClone()`, is
+ * still caught by the placeholder's zero-width span.
+ */
+function parseErrorsError(): Error {
+	return new Error(
+		'serialize() cannot print the AST of a parse with errors: parse() returns a placeholder tree when its diagnostics hold an error',
+	);
+}
+
+/** Throws a TypeError naming the path of the first cycle, such as a `parent` link. */
+function assertAcyclic(ast: Node): void {
+	const done = new WeakSet<object>();
+	const onPath = new WeakSet<object>();
+	const frames: { value: object; keys: string[]; i: number; segment: string }[] = [];
+	const enter = (value: unknown, segment: string) => {
+		if (value === null || typeof value !== 'object' || done.has(value)) return;
+		if (onPath.has(value)) {
+			const path = (frames.map((f) => f.segment).join('') + segment).replace(/^\./, '');
+			throw new TypeError(
+				`serialize() found a circular reference at \`${path}\`: remove parent links or other cycles from the AST first`,
+			);
+		}
+		onPath.add(value);
+		frames.push({ value, keys: Object.keys(value), i: 0, segment });
+	};
+	enter(ast, '');
+	while (frames.length > 0) {
+		const frame = frames[frames.length - 1];
+		if (frame.i < frame.keys.length) {
+			const key = frame.keys[frame.i++];
+			const segment = Array.isArray(frame.value) ? `[${key}]` : `.${key}`;
+			enter((frame.value as Node)[key], segment);
+		} else {
+			frames.pop();
+			onPath.delete(frame.value);
+			done.add(frame.value);
+		}
+	}
+}
+
+function describe(value: unknown): string {
+	if (Array.isArray(value)) return `${value.length} ${value.length === 1 ? 'item' : 'items'}`;
+	if (isObject(value)) return typeof value.type === 'string' ? `${value.type} node` : 'object';
+	const text = JSON.stringify(value) ?? String(value);
+	return text.length > 60 ? `${text.slice(0, 57)}...` : text;
 }
 
 // #region Printer
@@ -119,8 +183,9 @@ class Printer {
 		const fm = optSpan(frontmatter);
 		if (fm && fm[1] > fm[0]) {
 			tasks.push({ js: fm, subtree: frontmatter.program });
-			// The parser skips one newline after the closing fence; keep its line ending.
-			tasks.push(this.source?.startsWith('\r\n', fm[1]) ? '\r\n' : '\n');
+			// The parser skips one newline after the closing fence, so copy it, if any, from the source.
+			const newline = /^\r?\n/.exec(this.slice(fm[1], Math.min(fm[1] + 2, this.sourceLength())));
+			if (newline) tasks.push(newline[0]);
 		}
 		for (const node of array(ast.body)) tasks.push({ node });
 		this.run(tasks);
@@ -157,7 +222,7 @@ class Printer {
 			case 'AstroComment':
 				return ['<!--', strField(node, 'value'), '-->'];
 			case 'AstroDoctype':
-				return ['<!DOCTYPE ', strField(node, 'value'), '>'];
+				return [this.declaration(node)];
 			case 'JSXExpressionContainer':
 			case 'JSXSpreadChild':
 				return this.braced(node, node.expression);
@@ -166,7 +231,23 @@ class Printer {
 		}
 	}
 
+	/**
+	 * The parser reads every `<!...>` as a doctype. A doctype prints as `<!DOCTYPE value>`; any
+	 * other declaration (`<![CDATA[x]]>`, `<!ELEMENT a>`) is copied from the source by span.
+	 */
+	private declaration(node: Node): string {
+		const value = strField(node, 'value');
+		const nodeSpan = optSpan(node);
+		if (nodeSpan && this.source !== undefined && nodeSpan[1] <= this.source.length) {
+			const text = this.source.slice(nodeSpan[0], nodeSpan[1]);
+			if (text.startsWith('<!') && !/^<!doctype/i.test(text)) return text;
+		}
+		return `<!DOCTYPE ${value}>`;
+	}
+
 	private element(node: Node): Task[] {
+		const elementSpan = optSpan(node);
+		if (elementSpan && elementSpan[0] === elementSpan[1]) throw parseErrorsError();
 		const opening = node.openingElement;
 		const name = tagName(opening?.name);
 		const tasks: Task[] = [`<${name}`];
@@ -287,8 +368,8 @@ class Printer {
 	 * The source range a hole in the JavaScript region `start..end` replaces.
 	 *
 	 * An implicit fragment's span can take in whitespace around its children, up to the closing
-	 * `}`, so it is clamped to the region and trimmed. Children with spans widen it, so children
-	 * can be added, moved or removed.
+	 * `}`, so it is clamped to the region and trimmed. Its children are printed from the tree, so
+	 * they can be added, moved in from elsewhere or removed.
 	 */
 	private holeSpan(hole: Node, start: number, end: number): [number, number] {
 		const holeSpan = optSpan(hole);
@@ -303,14 +384,11 @@ class Printer {
 		const text = this.slice(holeStart, holeEnd);
 		holeStart += text.length - text.trimStart().length;
 		holeEnd -= text.length - text.trimEnd().length;
-		for (const child of array(hole.children)) {
-			const childSpan = optSpan(child);
-			if (childSpan) {
-				holeStart = Math.min(holeStart, childSpan[0]);
-				holeEnd = Math.max(holeEnd, childSpan[1]);
-			}
-		}
 		return [holeStart, holeEnd];
+	}
+
+	private sourceLength(): number {
+		return this.source?.length ?? 0;
 	}
 
 	private slice(start: number, end: number): string {
@@ -422,15 +500,22 @@ type Frame =
 /**
  * Compare an input tree with the tree parsed from the printed output.
  *
- * Only keys present in `input` are compared, so hand-built nodes can omit fields. Spans, the root
+ * Only keys present in both trees are compared, so hand-built nodes can omit fields and nodes can
+ * carry extra properties. Spans, the root
  * `comments`, `selfClosing`/`closingElement` and the `raw` of text and attribute values (all
  * decided by the printer) are ignored. Adjacent text nodes are compared joined, since they parse
  * back as one. Returns the path of the first difference.
  */
-function firstDifference(input: Node, reparsed: Node): string | undefined {
+function firstDifference(
+	input: Node,
+	reparsed: Node,
+): { path: string; input: unknown; output: unknown } | undefined {
 	const frames: Frame[] = [];
-	const pathTo = (segment: string) =>
-		(frames.map((f) => f.segment).join('') + segment).replace(/^\./, '');
+	const found = (segment: string, a: unknown, b: unknown) => ({
+		path: (frames.map((f) => f.segment).join('') + segment).replace(/^\./, ''),
+		input: a,
+		output: b,
+	});
 
 	// Opens a frame for two containers, or compares two leaves. Returns false on a difference.
 	const enter = (a: unknown, b: unknown, rawIgnored: boolean, root: boolean, segment: string) => {
@@ -457,7 +542,7 @@ function firstDifference(input: Node, reparsed: Node): string | undefined {
 		return sameLeaf(a, b);
 	};
 
-	if (!enter(input, reparsed, false, true, '')) return '';
+	if (!enter(input, reparsed, false, true, '')) return found('', input, reparsed);
 	while (frames.length > 0) {
 		const frame = frames[frames.length - 1];
 		if (frame.kind === 'object') {
@@ -466,15 +551,19 @@ function firstDifference(input: Node, reparsed: Node): string | undefined {
 				continue;
 			}
 			const key = frame.keys[frame.i++];
+			const a = frame.a[key];
+			// Keys the parser does not produce (a walker's `data`, say) are not compared, and a
+			// removed frontmatter (`null` or deleted) parses back as an empty one.
 			const ignored =
 				IGNORED_KEYS.has(key) ||
 				(key === 'raw' && frame.rawIgnored) ||
-				(frame.root && key === 'comments');
-			// `JSON.stringify` drops `undefined`, which the Rust version compared from.
-			if (ignored || frame.a[key] === undefined) continue;
+				(frame.root && (key === 'comments' || (key === 'frontmatter' && a === null))) ||
+				a === undefined ||
+				!(key in frame.b);
+			if (ignored) continue;
 			const rawIgnored = frame.a.type === 'JSXAttribute' && key === 'value';
-			if (!enter(frame.a[key], frame.b[key] ?? null, rawIgnored, false, `.${key}`)) {
-				return pathTo(`.${key}`);
+			if (!enter(a, frame.b[key], rawIgnored, false, `.${key}`)) {
+				return found(`.${key}`, a, frame.b[key]);
 			}
 		} else {
 			if (frame.i >= frame.a.length) {
@@ -487,11 +576,15 @@ function firstDifference(input: Node, reparsed: Node): string | undefined {
 			const same =
 				'node' in x && 'node' in y
 					? enter(x.node, y.node, false, false, `[${i}]`)
-					: 'text' in x && 'text' in y && x.text === y.text;
-			if (!same) return pathTo(`[${i}]`);
+					: 'text' in x && 'text' in y && sameLeaf(x.text, y.text);
+			if (!same) return found(`[${i}]`, unwrap(x), unwrap(y));
 		}
 	}
 	return undefined;
+}
+
+function unwrap(item: Item): unknown {
+	return 'node' in item ? item.node : item.text;
 }
 
 function isObject(value: unknown): value is Node {
