@@ -225,30 +225,28 @@ impl<'a> Printer<'a> {
         }
     }
 
-    /// Prints `raw` while it still matches `value`, so an edited `value` wins over a stale `raw`.
+    /// Keeps the authored quoting while `value` allows it: the quote character of `raw`, or none
+    /// when `raw` is `null` (an unquoted value). A literal without `raw` gets double quotes.
     fn literal(&mut self, literal: &Value) -> Result<(), String> {
         let value = str_field(literal, "value")?;
-        if let Some(raw) = literal["raw"].as_str() {
-            let quoted = raw.len() >= 2
-                && (raw.starts_with('"') || raw.starts_with('\''))
-                && raw.ends_with(&raw[..1])
-                && &raw[1..raw.len() - 1] == value;
-            if quoted {
-                self.out.push_str(raw);
-                return Ok(());
-            }
-        }
+        let raw = literal.get("raw");
         let bare = !value.is_empty()
             && !value.ends_with('/')
             && !value.contains(|c: char| c.is_whitespace() || "\"'`=<>{}".contains(c));
-        if bare {
+        if bare && raw == Some(&Value::Null) {
             self.out.push_str(value);
-        } else {
-            let quote = if value.contains('"') { '\'' } else { '"' };
-            self.out.push(quote);
-            self.out.push_str(value);
-            self.out.push(quote);
+            return Ok(());
         }
+        let mut quote = match raw.and_then(Value::as_str) {
+            Some(raw) if raw.starts_with('\'') => '\'',
+            _ => '"',
+        };
+        if value.contains(quote) {
+            quote = if quote == '"' { '\'' } else { '"' };
+        }
+        self.out.push(quote);
+        self.out.push_str(value);
+        self.out.push(quote);
         Ok(())
     }
 
