@@ -6,4 +6,3 @@ export function serialize(_ast: any, _options?: any): string {
 }
 
 export * from './walk.js';
-export type * from './ast.js';
