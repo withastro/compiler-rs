@@ -60,7 +60,7 @@ describe('applyEdits refuses', () => {
 		]) {
 			assert.throws(
 				() => applyEdits(source, [{ ...range, text: '' }]),
-				/Edit 0: range .* is outside the source \(length 8\)/,
+				/Edit 0: invalid range .* \(source length 8\)/,
 			);
 		}
 	});
@@ -191,6 +191,21 @@ describe('applyEdits refuses', () => {
 			{
 				message:
 					'Edits changed how the code around them is parsed: Identifier at 4-5 of the source is missing from the result. Replace the whole node instead.',
+			},
+		);
+	});
+
+	it('with a message that names an unexpected node by its result span', () => {
+		const source = '<p>a<!--<b>x</b>-->c</p>';
+		assert.throws(
+			() =>
+				applyEdits(source, [
+					{ start: 4, end: 8, text: '' },
+					{ start: 16, end: 19, text: '' },
+				]),
+			{
+				message:
+					'Edits changed how the code around them is parsed: unexpected JSXElement at 4-12 of the result.',
 			},
 		);
 	});

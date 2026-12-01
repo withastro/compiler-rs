@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parse } from '@astrojs/compiler-rs';
-import { applyEdits, insertAfter, insertBefore, remove, replace } from '@astrojs/compiler-rs/utils';
+import {
+	applyEdits,
+	insertAfter,
+	insertBefore,
+	removeNode,
+	replaceNode,
+} from '@astrojs/compiler-rs/utils';
 
 function find(value: any, predicate: (node: any) => boolean): any {
 	if (Array.isArray(value)) {
@@ -41,8 +47,8 @@ const title = 'Hi'
 		const result = edit(source, (ast) => {
 			const card = find(ast, element('Card'));
 			return [
-				replace(card.openingElement.name, 'Panel'),
-				replace(card.closingElement.name, 'Panel'),
+				replaceNode(card.openingElement.name, 'Panel'),
+				replaceNode(card.closingElement.name, 'Panel'),
 			];
 		});
 		assert.equal(result.code, source.replace('<Card ', '<Panel ').replace('</Card ', '</Panel '));
@@ -117,7 +123,7 @@ const title = 'Hi'
 		const { code } = edit(source, (ast) => {
 			const text = find(ast, (node) => node.type === 'JSXText' && node.value.startsWith('H'));
 			const bold = find(ast, element('b'));
-			return [replace(text, 'Grüße 🎉'), insertBefore(bold.closingElement, '!')];
+			return [replaceNode(text, 'Grüße 🎉'), insertBefore(bold.closingElement, '!')];
 		});
 		assert.equal(code, '<p>Grüße 🎉</p><b>😀x!</b>');
 	});
@@ -128,7 +134,7 @@ const title = 'Hi'
 			'<p>hello<b>x</b> world</p>',
 		);
 		assert.equal(
-			edit('<p>a<b>x</b>c</p>', (ast) => [remove(find(ast, element('b')))]).code,
+			edit('<p>a<b>x</b>c</p>', (ast) => [removeNode(find(ast, element('b')))]).code,
 			'<p>ac</p>',
 		);
 	});
@@ -139,7 +145,7 @@ const title = 'Hi'
 			find(ast, (node) => node.type === 'JSXAttribute' && node.name.name === name);
 
 		it('replaces a value', () => {
-			const { code } = edit(source, (ast) => [replace(attribute(ast, 'href').value, '{url}')]);
+			const { code } = edit(source, (ast) => [replaceNode(attribute(ast, 'href').value, '{url}')]);
 			assert.equal(code, '<a href={url} class="x">link</a>');
 		});
 
@@ -171,7 +177,7 @@ const title = 'Hi'
 		const source =
 			'<Layout><Card><Fragment slot="title">Old title</Fragment><p>body</p></Card></Layout>';
 		const { code } = edit(source, (ast) => [
-			replace(
+			replaceNode(
 				find(ast, (node) => node.type === 'JSXText' && node.value === 'Old title'),
 				'New title',
 			),
@@ -185,7 +191,7 @@ const title = 'Hi'
 	it('edits JSX inside an expression', () => {
 		const source = '<ul>{items.map((i) => <li>{i}</li>)}</ul>';
 		const { code } = edit(source, (ast) => [
-			replace(
+			replaceNode(
 				find(ast, (node) => node.type === 'Identifier' && node.name === 'items'),
 				'posts',
 			),
@@ -197,11 +203,11 @@ const title = 'Hi'
 	it('edits style text and script code', () => {
 		const source = '<style>h1 { color: red; }</style><script>let a = 1;</script>';
 		const { code } = edit(source, (ast) => [
-			replace(
+			replaceNode(
 				find(ast, (node) => node.type === 'JSXText'),
 				'h1 { color: blue; }',
 			),
-			replace(
+			replaceNode(
 				find(ast, (node) => node.type === 'Literal' && node.value === 1),
 				'2',
 			),
@@ -226,7 +232,7 @@ const title = 'Hi'
 	it('keeps CRLF line endings', () => {
 		const source = '---\r\nconst a = 1;\r\n---\r\n<p>a</p>\r\n';
 		const { code } = edit(source, (ast) => [
-			replace(
+			replaceNode(
 				find(ast, (node) => node.type === 'JSXText'),
 				'b',
 			),
@@ -241,11 +247,33 @@ const title = 'Hi'
 		assert.deepEqual(result.ast, parse(source).ast);
 	});
 
+	it('returns the diagnostics of the edited source', () => {
+		const source = '<p>a</p>\n';
+		const result = applyEdits(source, [{ start: 8, end: 8, text: '<p>b</p>' }]);
+		assert.deepEqual(result.diagnostics, parse(result.code).diagnostics);
+	});
+
+	it('verifies one edit per element in time near-linear in their number', () => {
+		const paragraphs = Array.from({ length: 10000 }, (_, i) => `<p>${i}</p>`);
+		const source = `<div>${paragraphs.join('\n')}</div>`;
+		const edits = [];
+		let offset = 5;
+		for (const paragraph of paragraphs) {
+			edits.push({ start: offset + 3, end: offset + 3, text: '!' });
+			offset += paragraph.length + 1;
+		}
+		const started = performance.now();
+		const { code } = applyEdits(source, edits);
+		// Scanning every edit for every node took several times this bound.
+		assert.ok(performance.now() - started < 5000);
+		assert.equal(code, source.replaceAll('<p>', '<p>!'));
+	});
+
 	it('builds edits with only start, end and text', () => {
 		const node = { type: 'JSXText', start: 2, end: 5, value: 'abc' };
 		assert.deepEqual(insertBefore(node, 'x'), { start: 2, end: 2, text: 'x' });
 		assert.deepEqual(insertAfter(node, 'x'), { start: 5, end: 5, text: 'x' });
-		assert.deepEqual(replace(node, 'x'), { start: 2, end: 5, text: 'x' });
-		assert.deepEqual(remove(node), { start: 2, end: 5, text: '' });
+		assert.deepEqual(replaceNode(node, 'x'), { start: 2, end: 5, text: 'x' });
+		assert.deepEqual(removeNode(node), { start: 2, end: 5, text: '' });
 	});
 });
