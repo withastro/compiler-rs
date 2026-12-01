@@ -40,10 +40,37 @@ function isNode(value: unknown): value is Node {
 	);
 }
 
-// `comments` holds JavaScript comments, which are not nodes; `parent` would loop if a caller adds
-// parent pointers to the tree.
+// `comments` holds JavaScript comments, which are not nodes. `parent` is skipped so that a caller
+// adding a `parent` property to each node does not make the walk loop; other back-references do.
 function isChildKey(key: string): boolean {
 	return key !== 'comments' && key !== 'parent';
+}
+
+interface Frame {
+	node: Node;
+	parent: Node | undefined;
+	index: number | undefined;
+	key: string | undefined;
+}
+
+// Pushed in reverse so that popping visits children in property order, then array order. An
+// explicit stack instead of recursion keeps deep trees (long `a + b + ...` chains) from
+// overflowing the call stack.
+function pushChildren(stack: Frame[], node: Node): void {
+	const record = node as unknown as Record<string, unknown>;
+	const keys = Object.keys(record);
+	for (let k = keys.length - 1; k >= 0; k--) {
+		const key = keys[k];
+		if (!isChildKey(key)) continue;
+		const value = record[key];
+		if (Array.isArray(value)) {
+			for (let i = value.length - 1; i >= 0; i--) {
+				if (isNode(value[i])) stack.push({ node: value[i], parent: node, index: i, key });
+			}
+		} else if (isNode(value)) {
+			stack.push({ node: value, parent: node, index: undefined, key });
+		}
+	}
 }
 
 /**
@@ -64,28 +91,10 @@ function isChildKey(key: string): boolean {
  * });
  */
 export function walk(node: Node, callback: Visitor): void {
-	visit(node, callback, undefined, undefined, undefined);
-}
-
-function visit(
-	node: Node,
-	callback: Visitor,
-	parent: Node | undefined,
-	index: number | undefined,
-	key: string | undefined,
-): void {
-	if (callback(node, parent, index, key) === false) return;
-	const record = node as unknown as Record<string, unknown>;
-	for (const childKey in record) {
-		if (!isChildKey(childKey)) continue;
-		const value = record[childKey];
-		if (Array.isArray(value)) {
-			for (let i = 0; i < value.length; i++) {
-				if (isNode(value[i])) visit(value[i], callback, node, i, childKey);
-			}
-		} else if (isNode(value)) {
-			visit(value, callback, node, undefined, childKey);
-		}
+	const stack: Frame[] = [{ node, parent: undefined, index: undefined, key: undefined }];
+	for (let frame = stack.pop(); frame; frame = stack.pop()) {
+		if (callback(frame.node, frame.parent, frame.index, frame.key) === false) continue;
+		pushChildren(stack, frame.node);
 	}
 }
 
@@ -94,28 +103,10 @@ function visit(
  * at a time in the same order. A callback resolving to `false` skips the children of its node.
  */
 export async function walkAsync(node: Node, callback: Visitor): Promise<void> {
-	await visitAsync(node, callback, undefined, undefined, undefined);
-}
-
-async function visitAsync(
-	node: Node,
-	callback: Visitor,
-	parent: Node | undefined,
-	index: number | undefined,
-	key: string | undefined,
-): Promise<void> {
-	if ((await callback(node, parent, index, key)) === false) return;
-	const record = node as unknown as Record<string, unknown>;
-	for (const childKey in record) {
-		if (!isChildKey(childKey)) continue;
-		const value = record[childKey];
-		if (Array.isArray(value)) {
-			for (let i = 0; i < value.length; i++) {
-				if (isNode(value[i])) await visitAsync(value[i], callback, node, i, childKey);
-			}
-		} else if (isNode(value)) {
-			await visitAsync(value, callback, node, undefined, childKey);
-		}
+	const stack: Frame[] = [{ node, parent: undefined, index: undefined, key: undefined }];
+	for (let frame = stack.pop(); frame; frame = stack.pop()) {
+		if ((await callback(frame.node, frame.parent, frame.index, frame.key)) === false) continue;
+		pushChildren(stack, frame.node);
 	}
 }
 
@@ -174,12 +165,15 @@ export const is = {
 	expression(node: Node): node is JSXExpressionContainer | JSXSpreadChild {
 		return node.type === 'JSXExpressionContainer' || node.type === 'JSXSpreadChild';
 	},
-	/** An HTML element: a lowercase tag name without `-`, `.` or `:`. */
+	/** An HTML element: a tag name not starting with an uppercase letter, without `-`, `.` or `:`. */
 	element(node: Node): node is JSXElement {
 		const name = tagName(node);
 		return name !== undefined && !isComponentName(name) && !name.includes('-');
 	},
-	/** A component: a tag name starting with an uppercase letter or containing `.` or `:`, other than `Fragment`. */
+	/**
+	 * A component: a tag name starting with an uppercase letter or containing `.` or `:`, other
+	 * than `Fragment`. The parser currently reads a namespaced tag such as `<svg:rect>` as `svg`.
+	 */
 	component(node: Node): node is JSXElement {
 		const name = tagName(node);
 		return name !== undefined && name !== 'Fragment' && isComponentName(name);

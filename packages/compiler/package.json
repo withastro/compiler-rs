@@ -33,7 +33,8 @@
     "async.d.ts"
   ],
   "scripts": {
-    "build": "tsdown && publint"
+    "build": "tsdown && publint",
+    "sync:ast-types": "node scripts/sync-ast-types.mjs"
   },
   "dependencies": {
     "@astrojs/compiler-binding": "workspace:*"

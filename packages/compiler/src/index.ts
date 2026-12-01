@@ -12,6 +12,7 @@ export type {
 	TransformOptions,
 	TransformResult,
 } from './types.js';
+export type * from './ast.js';
 import { compileAstroSync, parseAstroSync } from '@astrojs/compiler-binding';
 import { mapOptions, mapParseResult, mapResult } from './shared.js';
 export { preprocessStyles } from './shared.js';
