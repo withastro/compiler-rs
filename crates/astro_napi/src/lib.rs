@@ -615,7 +615,7 @@ pub fn serialize_astro_sync(
 ) -> napi::Result<String> {
     let fail = |message: String| napi::Error::from_reason(message);
     let self_close = options.and_then(|o| o.self_close).unwrap_or(true);
-    let input: serde_json::Value = serde_json::from_str(&ast).map_err(|e| {
+    let input = serialize::decode_json(&ast).map_err(|e| {
         fail(format!(
             "serialize() received an AST that is not valid JSON: {e}"
         ))
@@ -633,8 +633,11 @@ pub fn serialize_astro_sync(
             error.text
         )));
     }
-    let reparsed: serde_json::Value =
-        serde_json::from_str(&reparsed.ast).map_err(|e| fail(e.to_string()))?;
+    let reparsed = serialize::decode_json(&reparsed.ast).map_err(|e| {
+        fail(format!(
+            "serialize() could not read the AST of its output: {e}"
+        ))
+    })?;
     if let Some(path) = serialize::first_difference(&input, &reparsed) {
         return Err(fail(format!(
             "serialize() cannot print this AST faithfully: the output parses differently at `{path}`. JavaScript nodes can be kept, moved or removed, but not edited or created, and text cannot contain markup such as \"<\" or \"{{\""

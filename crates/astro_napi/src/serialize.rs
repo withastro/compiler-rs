@@ -5,6 +5,9 @@
 //! original source by span, because the tree cannot be printed back to JavaScript. Elements and
 //! fragments nested inside a JavaScript region are printed from the tree again.
 
+use std::borrow::Cow;
+
+use serde::Deserialize;
 use serde_json::Value;
 
 /// HTML void elements: printed as `<br>` rather than `<br></br>` when `self_close` is off.
@@ -21,9 +24,15 @@ const VOID_ELEMENTS: &[&str] = &[
 ///
 /// # Errors
 ///
-/// Returns a message for an unknown node type, a missing or out-of-range span, or JavaScript
-/// with no `source`.
+/// Returns a message for a tree that is not an `AstroRoot`, an unknown node type, a missing or
+/// out-of-range span, or JavaScript with no `source`.
 pub fn serialize(ast: &Value, source: Option<&str>, self_close: bool) -> Result<String, String> {
+    if node_type(ast) != "AstroRoot" {
+        return Err(format!(
+            "serialize() expects the AstroRoot returned by parse(), not a \"{}\" node",
+            node_type(ast)
+        ));
+    }
     let mut printer = Printer {
         source,
         utf16_to_utf8: source.filter(|s| !s.is_ascii()).map(utf16_to_utf8_table),
@@ -35,7 +44,12 @@ pub fn serialize(ast: &Value, source: Option<&str>, self_close: bool) -> Result<
         && end > start
     {
         printer.js(start, end, &frontmatter["program"])?;
-        printer.out.push('\n');
+        // The parser skips one newline after the closing fence; keep its line ending.
+        let newline = match printer.slice(end, end + 2) {
+            Ok("\r\n") => "\r\n",
+            _ => "\n",
+        };
+        printer.out.push_str(newline);
     }
     for node in array(&ast["body"]) {
         printer.node(node)?;
@@ -43,59 +57,185 @@ pub fn serialize(ast: &Value, source: Option<&str>, self_close: bool) -> Result<
     Ok(printer.out)
 }
 
-/// Compare an input tree with the tree parsed from the printed output.
+/// Decode ESTree JSON from `JSON.stringify` or the parser, with no nesting limit.
 ///
-/// Only keys present in `input` are compared, so hand-built nodes can omit fields. Spans, `raw`,
-/// the root `comments`, and `selfClosing`/`closingElement` (decided by the printer) are ignored.
-/// Returns the path of the first difference.
-pub fn first_difference(input: &Value, reparsed: &Value) -> Option<String> {
-    diff(input, reparsed, &mut String::new())
+/// `serde_json` rejects lone surrogates (valid in JS strings) and numbers outside the `f64` range
+/// (the parser writes `Infinity` as `1e999`), so those are replaced first: a lone surrogate by
+/// U+FFFD and an out-of-range number by `null`, as `JSON.stringify(Infinity)` does. The result
+/// is only used to print markup and to compare trees, where both trees get the same replacement.
+///
+/// # Errors
+///
+/// Returns the `serde_json` error for input that is still not valid JSON.
+pub fn decode_json(json: &str) -> Result<Value, serde_json::Error> {
+    let json = sanitize_json(json);
+    let mut deserializer = serde_json::Deserializer::from_str(&json);
+    deserializer.disable_recursion_limit();
+    let value = Value::deserialize(&mut deserializer)?;
+    deserializer.end()?;
+    Ok(value)
 }
 
-fn diff(a: &Value, b: &Value, path: &mut String) -> Option<String> {
+fn sanitize_json(json: &str) -> Cow<'_, str> {
+    let bytes = json.as_bytes();
+    let mut out: Option<String> = None;
+    // Start of the input not yet copied to `out`.
+    let mut copied = 0;
+    let replace =
+        |out: &mut Option<String>, copied: &mut usize, from: usize, to: usize, with: &str| {
+            let out = out.get_or_insert_with(|| String::with_capacity(json.len()));
+            out.push_str(&json[*copied..from]);
+            out.push_str(with);
+            *copied = to;
+        };
+    let mut i = 0;
+    let mut in_string = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_string {
+            match b {
+                b'"' => in_string = false,
+                b'\\' if bytes.get(i + 1) == Some(&b'u') => {
+                    let unit = |at: usize| {
+                        json.get(at..at + 4)
+                            .and_then(|hex| u16::from_str_radix(hex, 16).ok())
+                    };
+                    match unit(i + 2) {
+                        Some(0xD800..=0xDBFF)
+                            if bytes.get(i + 6) == Some(&b'\\')
+                                && bytes.get(i + 7) == Some(&b'u')
+                                && unit(i + 8)
+                                    .is_some_and(|low| (0xDC00..=0xDFFF).contains(&low)) =>
+                        {
+                            i += 12;
+                            continue;
+                        }
+                        Some(0xD800..=0xDFFF) => {
+                            replace(&mut out, &mut copied, i, i + 6, "\\uFFFD");
+                            i += 6;
+                            continue;
+                        }
+                        _ => {}
+                    }
+                    i += 2;
+                    continue;
+                }
+                b'\\' => {
+                    i += 2;
+                    continue;
+                }
+                _ => {}
+            }
+            i += 1;
+        } else if b == b'"' {
+            in_string = true;
+            i += 1;
+        } else if b == b'-' || b.is_ascii_digit() {
+            let len = bytes[i..]
+                .iter()
+                .position(|c| !matches!(c, b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E'))
+                .unwrap_or(bytes.len() - i);
+            let number = &json[i..i + len];
+            if number.parse::<f64>().is_ok_and(f64::is_infinite) {
+                replace(&mut out, &mut copied, i, i + len, "null");
+            }
+            i += len;
+        } else {
+            i += 1;
+        }
+    }
+    match out {
+        None => Cow::Borrowed(json),
+        Some(mut out) => {
+            out.push_str(&json[copied..]);
+            Cow::Owned(out)
+        }
+    }
+}
+
+/// Compare an input tree with the tree parsed from the printed output.
+///
+/// Only keys present in `input` are compared, so hand-built nodes can omit fields. Spans, the root
+/// `comments`, `selfClosing`/`closingElement` and the `raw` of text and attribute values (all
+/// decided by the printer) are ignored. Adjacent text nodes are compared joined, since they parse
+/// back as one. Returns the path of the first difference.
+pub fn first_difference(input: &Value, reparsed: &Value) -> Option<String> {
+    let mut path = diff(input, reparsed, false, true)?;
+    path.reverse();
+    Some(path.concat().trim_start_matches('.').to_string())
+}
+
+/// Returns the path of the first difference as segments, innermost first. `raw_ignored` is set
+/// for an attribute value, whose quoting the printer may change.
+fn diff(a: &Value, b: &Value, raw_ignored: bool, root: bool) -> Option<Vec<String>> {
     match (a, b) {
-        (Value::Object(a), Value::Object(b)) => {
-            for (key, value) in a {
+        (Value::Object(map), Value::Object(other)) => {
+            let raw_ignored = raw_ignored || node_type(a) == "JSXText";
+            let attribute = node_type(a) == "JSXAttribute";
+            for (key, value) in map {
                 let ignored = matches!(
                     key.as_str(),
-                    "start" | "end" | "raw" | "selfClosing" | "closingElement"
-                ) || (path.is_empty() && key == "comments");
+                    "start" | "end" | "selfClosing" | "closingElement"
+                ) || (key == "raw" && raw_ignored)
+                    || (root && key == "comments");
                 if ignored {
                     continue;
                 }
-                let len = path.len();
-                if !path.is_empty() {
-                    path.push('.');
+                let other = other.get(key).unwrap_or(&Value::Null);
+                if let Some(mut path) = diff(value, other, attribute && key == "value", false) {
+                    path.push(format!(".{key}"));
+                    return Some(path);
                 }
-                path.push_str(key);
-                let found = diff(value, b.get(key).unwrap_or(&Value::Null), path);
-                if found.is_some() {
-                    return found;
-                }
-                path.truncate(len);
             }
             None
         }
         (Value::Array(a), Value::Array(b)) => {
+            let (a, b) = (join_text(a), join_text(b));
             if a.len() != b.len() {
-                return Some(path.clone());
+                return Some(Vec::new());
             }
-            for (i, (x, y)) in a.iter().zip(b).enumerate() {
-                let len = path.len();
-                path.push_str(&format!("[{i}]"));
-                let found = diff(x, y, path);
-                if found.is_some() {
-                    return found;
+            for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+                let found = match (x, y) {
+                    (Item::Node(x), Item::Node(y)) => diff(x, y, false, false),
+                    (Item::Text(x), Item::Text(y)) if x == y => None,
+                    _ => Some(Vec::new()),
+                };
+                if let Some(mut path) = found {
+                    path.push(format!("[{i}]"));
+                    return Some(path);
                 }
-                path.truncate(len);
             }
             None
         }
         // `JSON.stringify` writes `1.0` as `1`, so numbers compare by value.
         (Value::Number(a), Value::Number(b)) if a.as_f64() == b.as_f64() => None,
         _ if a == b => None,
-        _ => Some(path.clone()),
+        _ => Some(Vec::new()),
     }
+}
+
+enum Item<'a> {
+    Node(&'a Value),
+    /// The joined value of a run of text nodes.
+    Text(Cow<'a, str>),
+}
+
+/// Children with each run of `JSXText` nodes joined into one value, and empty text dropped.
+fn join_text(items: &[Value]) -> Vec<Item<'_>> {
+    let mut joined: Vec<Item<'_>> = Vec::with_capacity(items.len());
+    for item in items {
+        if node_type(item) != "JSXText" {
+            joined.push(Item::Node(item));
+            continue;
+        }
+        let value = item["value"].as_str().unwrap_or("");
+        match joined.last_mut() {
+            _ if value.is_empty() => {}
+            Some(Item::Text(text)) => text.to_mut().push_str(value),
+            _ => joined.push(Item::Text(Cow::Borrowed(value))),
+        }
+    }
+    joined
 }
 
 struct Printer<'a> {
@@ -248,6 +388,12 @@ impl<'a> Printer<'a> {
         };
         if value.contains(quote) {
             quote = if quote == '"' { '\'' } else { '"' };
+            if value.contains(quote) {
+                return Err(
+                    "serialize() cannot print an attribute value that contains both \" and '"
+                        .to_string(),
+                );
+            }
         }
         self.out.push(quote);
         self.out.push_str(value);
@@ -278,7 +424,7 @@ impl<'a> Printer<'a> {
         collect_holes(subtree, &mut holes);
         let mut holes = holes
             .into_iter()
-            .map(|hole| hole_span(hole).map(|s| (s, hole)))
+            .map(|hole| self.hole_span(hole, start, end).map(|s| (s, hole)))
             .collect::<Result<Vec<_>, _>>()?;
         holes.sort_by_key(|((start, _), _)| *start);
         let mut pos = start;
@@ -296,6 +442,36 @@ impl<'a> Printer<'a> {
         let text = self.slice(pos, end)?;
         self.out.push_str(text);
         Ok(())
+    }
+
+    /// The source range a hole in the JavaScript region `start..end` replaces.
+    ///
+    /// An implicit fragment's span can take in whitespace around its children, up to the closing
+    /// `}`, so it is clamped to the region and trimmed. Children with spans widen it, so children
+    /// can be added, moved or removed.
+    fn hole_span(&self, hole: &Value, start: usize, end: usize) -> Result<(usize, usize), String> {
+        let Some((mut hole_start, mut hole_end)) = opt_span(hole) else {
+            return Err(format!(
+                "serialize() needs source spans on a {} node inside {{...}}: markup there can be edited in place, but not replaced by a new node",
+                node_type(hole)
+            ));
+        };
+        if !is_implicit_fragment(hole) {
+            return Ok((hole_start, hole_end));
+        }
+        hole_start = hole_start.max(start);
+        hole_end = hole_end.min(end).max(hole_start);
+        let text = self.slice(hole_start, hole_end)?;
+        let trimmed = text.trim_start();
+        hole_start += text[..text.len() - trimmed.len()].encode_utf16().count();
+        hole_end -= trimmed[trimmed.trim_end().len()..].encode_utf16().count();
+        for child in array(&hole["children"]) {
+            if let Some((child_start, child_end)) = opt_span(child) {
+                hole_start = hole_start.min(child_start);
+                hole_end = hole_end.max(child_end);
+            }
+        }
+        Ok((hole_start, hole_end))
     }
 
     fn slice(&self, start: usize, end: usize) -> Result<&'a str, String> {
@@ -341,19 +517,6 @@ fn collect_holes<'a>(value: &'a Value, holes: &mut Vec<&'a Value>) {
 fn is_implicit_fragment(node: &Value) -> bool {
     node_type(node) == "JSXFragment"
         && opt_span(&node["openingFragment"]).is_some_and(|(start, end)| start == end)
-}
-
-/// The source range a hole replaces. The span of an implicit fragment can reach past the closing
-/// `}` of its container, so the spans of its children are used instead.
-fn hole_span(hole: &Value) -> Result<(usize, usize), String> {
-    if !is_implicit_fragment(hole) {
-        return span(hole);
-    }
-    match array(&hole["children"]) {
-        [] => span(&hole["openingFragment"]),
-        [only] => span(only),
-        [first, .., last] => Ok((span(first)?.0, span(last)?.1)),
-    }
 }
 
 fn utf16_to_utf8_table(source: &str) -> Vec<u32> {

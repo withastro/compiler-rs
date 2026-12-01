@@ -1,5 +1,6 @@
 import { serializeAstroSync } from '@astrojs/compiler-binding';
 import { sourceOf } from './shared.js';
+import type { ParseResult } from './types.js';
 
 /** Options for {@link serialize}. */
 export interface SerializeOptions {
@@ -23,15 +24,17 @@ export interface SerializeOptions {
  * Markup is printed from the AST, so elements, components, attributes, text, comments and the
  * doctype can be edited, added, moved or removed. JavaScript (the frontmatter, `{expressions}`,
  * spread attributes and `<script>` content) is copied from the source text instead: JavaScript
- * nodes can be kept, moved or removed, but not edited or created.
+ * nodes can be kept, moved or removed, but not edited or created. Markup inside an expression can
+ * be edited in place, and children can be added to or removed from it, but it cannot be replaced
+ * by a new node.
  *
  * An unchanged AST prints back to its source, except that whitespace between attributes becomes
  * one space, self-closing tags end in ` />`, void elements such as `<br>` print as `<br />`, and
  * the doctype prints as `<!DOCTYPE ...>`.
  *
- * @throws If the output would not parse back to the same AST, for example because a JavaScript
- * node was edited or a text node contains `<` or `{`; or if the AST contains JavaScript and its
- * source text is unknown (pass `options.source`).
+ * @throws If `ast` is not the root returned by `parse()`; if the output would not parse back to
+ * the same AST, for example because a JavaScript node was edited or a text node contains `<` or
+ * `{`; or if the AST contains JavaScript and its source text is unknown (pass `options.source`).
  *
  * @example
  * ```js
@@ -43,7 +46,7 @@ export interface SerializeOptions {
  * serialize(ast); // '<h2 class="title">Hello {name}!</h2>'
  * ```
  */
-export function serialize(ast: Record<string, any>, options: SerializeOptions = {}): string {
+export function serialize(ast: ParseResult['ast'], options: SerializeOptions = {}): string {
 	return serializeAstroSync(JSON.stringify(ast), options.source ?? sourceOf(ast), {
 		selfClose: options.selfClose,
 	});
