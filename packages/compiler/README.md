@@ -42,7 +42,7 @@ Edits use the `start`/`end` offsets of AST nodes from `parse`.
 
 ```js
 import { parse } from "@astrojs/compiler-rs";
-import { applyEdits, insertAfter, replace } from "@astrojs/compiler-rs/utils";
+import { applyEdits, insertAfter, replaceNode } from "@astrojs/compiler-rs/utils";
 
 const { ast } = parse(source);
 const imports = ast.frontmatter.program.body.filter((node) => node.type === "ImportDeclaration");
@@ -52,15 +52,15 @@ const card = ast.body.find(
 
 const { code } = applyEdits(source, [
   insertAfter(imports.at(-1), '\nimport Panel from "./Panel.astro";'),
-  replace(card.openingElement.name, "Panel"),
-  replace(card.closingElement.name, "Panel"),
+  replaceNode(card.openingElement.name, "Panel"),
+  replaceNode(card.closingElement.name, "Panel"),
 ]);
 ```
 
-An edit is `{ start, end, text }`; `insertBefore`, `insertAfter`, `replace` and `remove` build one from a node or
+An edit is `{ start, end, text }`; `insertBefore`, `insertAfter`, `replaceNode` and `removeNode` build one from a node or
 from any `{ start, end }`. All offsets refer to the original source, in any order. Edits must not overlap.
 
-After applying the edits, the result is parsed again. `applyEdits` throws, and returns nothing, if the result
+After applying the edits, the result is parsed again and returned as `{ code, ast, diagnostics }`, like `parse(code)` plus the code. `applyEdits` throws instead of returning if the result
 has parse errors or if code outside the edits is no longer parsed the way it was (for example an inserted
 `<!--` that would comment out the rest of the file). The source itself must parse without errors.
 
