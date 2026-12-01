@@ -37,7 +37,7 @@ console.log(JSON.stringify(result.ast, null, 2));
 
 #### Walk the AST
 
-`@astrojs/compiler-rs/utils` exports `walk`, `walkAsync` and `is` for working with the AST, and types for every node.
+`@astrojs/compiler-rs/utils` exports `walk`, `walkAsync` and `is` for working with the AST. Types for every node are exported from both `@astrojs/compiler-rs` and `@astrojs/compiler-rs/utils`.
 
 ```js
 import { parse } from "@astrojs/compiler-rs";
@@ -48,11 +48,14 @@ const { ast } = parse(source);
 walk(ast, (node, parent, index, key) => {
   // Return `false` to skip the children of a node.
   if (is.frontmatter(node) || is.script(node)) return false;
-  if (is.component(node)) console.log(node.openingElement.name);
+  if (is.component(node)) {
+    const { name } = node.openingElement;
+    console.log(name.type === "JSXIdentifier" ? name.name : name.type);
+  }
 });
 ```
 
-`walk` visits every node depth first, each node before its children, including the JavaScript in the frontmatter, `<script>` tags and expressions. Children are visited in property order, which is source order except where the ESTree shape differs (for example, `TemplateLiteral` lists its `quasis` before its `expressions`). The callback receives the node, its parent, its position when `parent[key]` is an array, and the property `key` of the parent holding it. `walk` is synchronous; `walkAsync` awaits each callback in turn.
+`walk` visits every node depth first, each node before its children, including the JavaScript in the frontmatter, `<script>` tags and expressions. Children are visited in property order, which is source order except where the ESTree shape differs (for example, `TemplateLiteral` lists its `quasis` before its `expressions`). The callback receives the node, its parent, its position when `parent[key]` is an array, and the property `key` of the parent holding it. `walk` is synchronous; `walkAsync` awaits each callback in turn. Neither follows back-references other than a `parent` property. When `parse()` reports an error in `diagnostics`, `ast.body` may hold a placeholder instead of the template, so check `diagnostics` before walking.
 
 The AST is the ESTree/TS-ESTree tree produced by oxc, plus these Astro nodes: `AstroRoot`, `AstroFrontmatter`, `AstroScript`, `AstroDoctype` and `AstroComment`. Markup is JSX: elements are `JSXElement` (tag name in `openingElement.name`, attributes in `openingElement.attributes`), text is `JSXText` and expressions are `JSXExpressionContainer`. JavaScript comments are in `ast.comments`, not in the tree.
 
@@ -66,9 +69,9 @@ The AST is the ESTree/TS-ESTree tree produced by oxc, plus these Astro nodes: `A
 | `is.text` | `JSXText` | Same |
 | `is.whitespace` | `JSXText` with only whitespace | Same |
 | `is.expression` | `JSXExpressionContainer`, `JSXSpreadChild` | Also matches `{...}` attribute values |
-| `is.element` | `JSXElement` with a lowercase name without `-` | Same |
-| `is.component` | `JSXElement` named with a leading uppercase letter, or with `.` or `:` | Same |
-| `is.customElement` | `JSXElement` with `-` in a lowercase name | Same |
+| `is.element` | `JSXElement` with a name not starting with an uppercase letter, without `-`, `.` or `:` | Same |
+| `is.component` | `JSXElement` named with a leading uppercase letter, or with `.` or `:` | Same, except that the parser currently reads a namespaced tag such as `<svg:rect>` as `svg`, an element |
+| `is.customElement` | `JSXElement` with `-` in a name not starting with an uppercase letter | Same |
 | `is.fragment` | `JSXFragment` (`<>`), or `JSXElement` named `Fragment` | Same |
 | `is.tag` | `JSXElement`, `JSXFragment` | Same |
 | `is.parent` | `AstroRoot`, `JSXElement`, `JSXFragment` | Expressions are not parents; the root holds its children in `body` |
