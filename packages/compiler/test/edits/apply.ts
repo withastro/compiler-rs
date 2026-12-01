@@ -271,11 +271,164 @@ const title = 'Hi'
 			edits.push({ start: offset + 3, end: offset + 3, text: '!' });
 			offset += paragraph.length + 1;
 		}
-		const started = performance.now();
+		parse(source);
+		let started = performance.now();
+		parse(source);
+		const parseTime = performance.now() - started;
+		started = performance.now();
 		const { code } = applyEdits(source, edits);
-		// Scanning every edit for every node took several times this bound.
-		assert.ok(performance.now() - started < 5000);
+		// About 3-4 parses; scanning every edit for every node took hundreds.
+		assert.ok(performance.now() - started < 30 * parseTime + 50);
 		assert.equal(code, source.replaceAll('<p>', '<p>!'));
+	});
+
+	describe('edits at a node edge', () => {
+		const id = (name: string) => (ast: any) =>
+			find(ast, (node) => node.type === 'Identifier' && node.name === name);
+		const wrap = (node: any) => [insertBefore(node, 'wrap('), insertAfter(node, ')')];
+		const cases: [string, string, (ast: any) => any[], string][] = [
+			[
+				'wraps an initializer',
+				'---\nconst a = foo;\n---\n',
+				(ast) => wrap(id('foo')(ast)),
+				'---\nconst a = wrap(foo);\n---\n',
+			],
+			[
+				'wraps an initializer without a semicolon',
+				'---\nconst a = foo\n---\n',
+				(ast) => wrap(id('foo')(ast)),
+				'---\nconst a = wrap(foo)\n---\n',
+			],
+			[
+				'wraps an expression statement',
+				'---\nfoo;\n---\n',
+				(ast) => wrap(id('foo')(ast)),
+				'---\nwrap(foo);\n---\n',
+			],
+			[
+				'appends a call to an identifier',
+				'---\nconst a = foo;\n---\n',
+				(ast) => [insertAfter(id('foo')(ast), '.trim()')],
+				'---\nconst a = foo.trim();\n---\n',
+			],
+			[
+				'appends a call to a member',
+				'---\nconst a = x.foo;\n---\n',
+				(ast) => [
+					insertAfter(
+						find(ast, (n) => n.type === 'MemberExpression'),
+						'.trim()',
+					),
+				],
+				'---\nconst a = x.foo.trim();\n---\n',
+			],
+			[
+				'awaits a call statement',
+				'---\nfoo();\n---\n',
+				(ast) => [
+					insertBefore(
+						find(ast, (n) => n.type === 'CallExpression'),
+						'await ',
+					),
+				],
+				'---\nawait foo();\n---\n',
+			],
+			[
+				'removes a trailing operand',
+				'---\nconst s = a + b;\n---\n',
+				(ast) => [{ start: id('a')(ast).end, end: id('b')(ast).end, text: '' }],
+				'---\nconst s = a;\n---\n',
+			],
+			[
+				'removes a trailing call',
+				'---\nconst s = a.trim();\n---\n',
+				(ast) => [
+					{
+						start: id('a')(ast).end,
+						end: find(ast, (n) => n.type === 'CallExpression').end,
+						text: '',
+					},
+				],
+				'---\nconst s = a;\n---\n',
+			],
+			[
+				'adds a type annotation',
+				'---\nlet x = 1;\n---\n',
+				(ast) => [insertAfter(id('x')(ast), ': number')],
+				'---\nlet x: number = 1;\n---\n',
+			],
+			[
+				'wraps the right side of `&&`',
+				'<p>{a && b}</p>',
+				(ast) => wrap(id('b')(ast)),
+				'<p>{a && wrap(b)}</p>',
+			],
+			[
+				'appends to a property value',
+				'<C p={{ a: x }} />',
+				(ast) => [insertAfter(id('x')(ast), ' ?? y')],
+				'<C p={{ a: x ?? y }} />',
+			],
+			[
+				'appends to an exported initializer',
+				'---\nexport const a = b\n---\n',
+				(ast) => [insertAfter(id('b')(ast), '!')],
+				'---\nexport const a = b!\n---\n',
+			],
+			[
+				'adds an element after one returned by an arrow',
+				'<ul>{items.map((i) => <li />)}</ul>',
+				(ast) => [insertAfter(find(ast, element('li')), '<hr />')],
+				'<ul>{items.map((i) => <li /><hr />)}</ul>',
+			],
+			[
+				'adds an element after a conditional branch',
+				'<div>{a ? <p /> : <b />}</div>',
+				(ast) => [insertAfter(find(ast, element('b')), '<i />')],
+				'<div>{a ? <p /> : <b /><i />}</div>',
+			],
+			[
+				'removes the last of two sibling elements',
+				'<div>{show && <p /><b />}</div>',
+				(ast) => [removeNode(find(ast, element('b')))],
+				'<div>{show && <p />}</div>',
+			],
+			[
+				'adds an element after the last in an expression',
+				'<div>{show && <p />}</div>',
+				(ast) => [insertAfter(find(ast, element('p')), '<br />')],
+				'<div>{show && <p /><br />}</div>',
+			],
+			[
+				'adds whitespace before the frontmatter fence',
+				'---\nconst a = 1;\n---\n<p />',
+				() => [{ start: 0, end: 0, text: '\n  \n' }],
+				'\n  \n---\nconst a = 1;\n---\n<p />',
+			],
+		];
+		for (const [name, source, makeEdits, expected] of cases) {
+			it(name, () => {
+				const result = edit(source, makeEdits);
+				assert.equal(result.code, expected);
+				assert.deepEqual(result.ast, parse(expected).ast);
+			});
+		}
+	});
+
+	it('keeps text-only children as text when a rename makes an element raw', () => {
+		const source = '<div>a, b</div>';
+		const { code } = edit(source, (ast) => {
+			const div = find(ast, element('div'));
+			return [
+				replaceNode(div.openingElement.name, 'style'),
+				replaceNode(div.closingElement.name, 'style'),
+			];
+		});
+		assert.equal(code, '<style>a, b</style>');
+		assert.equal(
+			applyEdits('<div>hi</div>', [{ start: 4, end: 4, text: ' is:raw' }]).code,
+			'<div is:raw>hi</div>',
+		);
 	});
 
 	it('builds edits with only start, end and text', () => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parse } from '@astrojs/compiler-rs';
-import { applyEdits, insertAfter, insertBefore } from '@astrojs/compiler-rs/utils';
+import { applyEdits, insertAfter, insertBefore, replaceNode } from '@astrojs/compiler-rs/utils';
 
 function find(value: any, predicate: (node: any) => boolean): any {
 	if (Array.isArray(value)) {
@@ -73,6 +73,34 @@ describe('applyEdits refuses', () => {
 		assert.throws(
 			() => applyEdits('<p>a</p>', [{ start: 3, end: 4, text: '\ud83d' }]),
 			/Edit 0: text must be a well-formed string/,
+		);
+	});
+
+	it('edits that are not an array of objects', () => {
+		const message = /edits must be an array of \{ start, end, text \} objects/;
+		for (const edits of [
+			null,
+			undefined,
+			{},
+			[null],
+			[1],
+			[{ start: 0, end: 0, text: '' }, null],
+		]) {
+			assert.throws(() => Reflect.apply(applyEdits, undefined, ['<p>a</p>', edits]), {
+				name: 'TypeError',
+				message,
+			});
+		}
+	});
+
+	it('an internal parser failure, reported as such', () => {
+		assert.throws(
+			() => applyEdits('<a b="1>x</a><i c="2"/>', []),
+			(error: Error) => {
+				assert.match(error.message, /^Internal parser failure on the source: /);
+				assert.doesNotMatch(error.message, /parse errors/);
+				return true;
+			},
 		);
 	});
 
@@ -161,6 +189,123 @@ describe('applyEdits refuses', () => {
 				CHANGED,
 			);
 		});
+	});
+
+	describe('edits at a node edge that change more than that node', () => {
+		const stmt = (ast: any, i = 0) => ast.frontmatter.program.body[i];
+		const id = (name: string) => (ast: any) =>
+			find(ast, (node) => node.type === 'Identifier' && node.name === name);
+		const at = (source: string, needle: string, text = '') => {
+			const start = source.indexOf(needle);
+			return { start, end: start + needle.length, text };
+		};
+		const cases: [string, string, (ast: any) => any[]][] = [
+			[
+				'a regular expression read as division after a statement',
+				'---\nconst a = b\n---\n',
+				(ast) => [insertAfter(stmt(ast), '\n/x/g.test(c)')],
+			],
+			[
+				'a removed semicolon that merges a statement with a regular expression',
+				'---\nlet a = b;\n/x/g.test(c);\n---\n',
+				(ast) => [{ start: stmt(ast).end - 1, end: stmt(ast).end, text: '' }],
+			],
+			[
+				'removed parentheses around an optional chain',
+				'---\nconst v = (a?.b).c;\n---\n',
+				() => {
+					const s = '---\nconst v = (a?.b).c;\n---\n';
+					return [at(s, '('), at(s, ')')];
+				},
+			],
+			[
+				'code that displaces a "use strict" directive',
+				'---\n"use strict";\nlet x = 1;\n---\n',
+				(ast) => [insertBefore(stmt(ast), 'foo(); ')],
+			],
+			[
+				'an operator that swallows the next statement',
+				'---\nconst x = a\nfoo()\n---\n',
+				(ast) => [insertAfter(id('a')(ast), ' +')],
+			],
+			[
+				'a replacement that swallows the next statement',
+				'---\nconst x = a\nfoo()\n---\n',
+				(ast) => [replaceNode(id('a')(ast), 'a +')],
+			],
+			[
+				'an edge insert that changes the parent statement type',
+				'---\nfoo;\n---\n',
+				(ast) => [insertBefore(id('foo')(ast), 'function '), insertAfter(id('foo')(ast), ' () {}')],
+			],
+			[
+				'`new` before a call',
+				'---\nfoo();\n---\n',
+				(ast) => [
+					insertBefore(
+						find(ast, (n) => n.type === 'CallExpression'),
+						'new ',
+					),
+				],
+			],
+			[
+				'an identifier extended at its end',
+				'<p>{x}</p>',
+				(ast) => [insertAfter(id('x')(ast), 'y')],
+			],
+			[
+				'a line comment after a statement on a shared line',
+				'---\nconst a = 1; const b = 2;\n---\n',
+				(ast) => [insertAfter(stmt(ast), ' //')],
+			],
+			[
+				'a block comment closed by a later one',
+				'---\nconst a = 1; /* c */\n---\n',
+				(ast) => [
+					insertAfter(
+						find(ast, (n) => n.type === 'Literal'),
+						' /* ',
+					),
+				],
+			],
+			[
+				'a template literal that swallows code',
+				'---\nconst a = x; const b = `y`;\n---\n',
+				(ast) => [insertAfter(id('x')(ast), ' + `')],
+			],
+			[
+				'a generator star that turns `yield` into an expression',
+				'---\nfunction f() { yield\n(1) }\n---\n',
+				() => [{ start: 12, end: 12, text: '*' }],
+			],
+			[
+				'a script type that changes how its body is parsed',
+				'<script>let a = 1;</script>',
+				(ast) => [
+					insertAfter(find(ast, element('script')).openingElement.name, ' type="text/plain"'),
+				],
+			],
+			[
+				'text before the frontmatter fence',
+				'---\nconst a = 1;\n---\n<p />',
+				() => [{ start: 0, end: 0, text: 'x' }],
+			],
+			[
+				'a comment before the frontmatter fence',
+				'---\nconst a = 1;\n---\n<p />',
+				() => [{ start: 0, end: 0, text: '<!-- c -->' }],
+			],
+			[
+				'removing the opening fence',
+				'---\nconst a = 1;\n---\n<p />',
+				() => [{ start: 0, end: 4, text: '' }],
+			],
+		];
+		for (const [name, source, makeEdits] of cases) {
+			it(name, () => {
+				assert.throws(() => edit(source, makeEdits), CHANGED);
+			});
+		}
 	});
 
 	it('changes to a node next to an edit or to the enclosing expression', () => {
