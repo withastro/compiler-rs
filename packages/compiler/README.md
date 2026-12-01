@@ -68,7 +68,13 @@ has parse errors or if code outside the edits is no longer parsed the way it was
 
 An edit at the edge of a node may become part of that node and of the ancestors that share the edge, so wrapping
 `foo` in `wrap(foo)`, appending `.trim()` or adding an element after the last one in an expression all work. Their
-types, other edges and own data must still match, and text on a new line after a statement must not continue it.
+types, other edges and own data must still match. Such an edit binds by normal operator precedence, not to the node it
+targets: appending ` * c` to `b` in `a + b` gives `a + b * c`. A replacement or removal at a node's edge may drop that
+node (removing ` + b` from `a + b`), but a node that its new text begins or ends must match one in the source, so
+replacing `foo` in `foo(x)` with `new foo` is refused. Text inserted after a node must not start a node that takes in
+the code after it, such as an `if (x)` after a statement; insert it directly before that code instead. Text after a
+statement or class field must not continue it once it reaches a new line, even past comments, and text before one
+must not join it if it ends with a line break.
 Text-only children stay `JSXText` when a rename makes an element raw (`is:raw`, `style`, `textarea`), so such a
 rename is accepted. If the parser itself fails, the error message starts with "Internal parser failure".
 

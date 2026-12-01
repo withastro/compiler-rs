@@ -57,7 +57,13 @@ export function removeNode(target: Span): Edit {
  * back unchanged, a node that surrounds an edit must keep its type and edges, and text must stay
  * text. An edit that touches a node's edge may become part of that node and of the ancestors that
  * share the edge (wrapping `foo` in `wrap(foo)`, appending `.trim()`), but their types, other edges
- * and own data must still match. Replace a whole node when an edit has to change its neighbours.
+ * and own data must still match. Such an edit binds by operator precedence, not to its target:
+ * appending ` * c` to `b` in `a + b` gives `a + b * c`. A replacement at an edge may drop the node
+ * it begins or ends (removing ` + b`), but a node its new text begins or ends must match a source
+ * node (`foo(x)` cannot become `new foo(x)`). Inserted text must not start a node that takes in the
+ * code after it unless it is inserted directly before that code, and text after a statement or
+ * class field must not continue it from a new line, even past comments. Replace a whole node when
+ * an edit has to change its neighbours.
  * Text-only children stay `JSXText` when a rename makes an element raw (`is:raw`, `style`,
  * `textarea`), so such renames are accepted.
  *
@@ -122,6 +128,7 @@ export function applyEdits(source: string, edits: readonly Edit[]): EditResult {
 		addRange(newRanges, newStart, newStart + edit.text.length, 0, edit.text);
 	}
 	code += source.slice(pos);
+	markAnchored(sourceAst, oldRanges, newRanges);
 
 	const result = parseOrThrow(code, 'the edited source', 'The edited source has parse errors');
 	compare(
@@ -140,6 +147,10 @@ interface Range extends Span {
 	shift: number;
 	/** The result text of the range. */
 	text: string;
+	/** Result ranges only: the range replaces source text rather than only inserting. */
+	replaces?: boolean;
+	/** Result ranges only: the range ends where a source node starts, or begins one that outlasts it. */
+	anchored?: boolean;
 }
 
 type Node = Span & { type: string };
@@ -169,11 +180,71 @@ function isImplicitFragmentEdge(node: Node): boolean {
 	);
 }
 
-const LINE_START = /^[^\S\r\n\u2028\u2029]*[\r\n\u2028\u2029]/;
-const LINE_END = /[\r\n\u2028\u2029][^\S\r\n\u2028\u2029]*$/;
+// Fragments around sibling elements in an expression come and go as siblings are added or removed.
+function isImplicitFragment(node: Node & { openingFragment?: Span }): boolean {
+	return node.type === 'JSXFragment' && node.openingFragment?.start === node.openingFragment?.end;
+}
 
+const LINE_BREAK = /[\r\n\u2028\u2029]/;
+
+/** Whether `text` reaches a line break before any code, past whitespace and comments. */
+function breaksLineAtStart(text: string): boolean {
+	const token = /\s+|\/\/|\/\*[^]*?(?:\*\/|$)/y;
+	for (let match = token.exec(text); match; match = token.exec(text)) {
+		const [t] = match;
+		// A line comment always ends at a line break; an unclosed block comment runs into the source.
+		if (LINE_BREAK.test(t) || t === '//' || (t.startsWith('/*') && !/^\/\*[^]*\*\/$/.test(t))) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/** Whether `text` ends with a line break after its last code, past whitespace and block comments. */
+function breaksLineAtEnd(text: string): boolean {
+	let end = text.length;
+	for (;;) {
+		while (end > 0 && /\s/.test(text[end - 1])) {
+			if (LINE_BREAK.test(text[--end])) return true;
+		}
+		const open = end >= 4 && text.endsWith('*/', end) ? text.lastIndexOf('/*', end - 4) : -1;
+		if (open < 0) return false;
+		if (LINE_BREAK.test(text.slice(open, end))) return true;
+		end = open;
+	}
+}
+
+/**
+ * Whether a node whose edge is formed by an edit from inside may be missing from the other tree.
+ * A source node may be (its edge text was removed or replaced), as may a result node that inserted
+ * text starts or ends, and an implicit fragment. A result node that replaced text starts or ends
+ * must match a source node, so a replaced first or last child cannot change its parent's type or
+ * own data (`foo(x)` to `new foo(x)`).
+ */
+function edgeOptional(node: Node, exact: boolean, range: Range): boolean {
+	return !exact || !range.replaces || isImplicitFragment(node);
+}
+
+// Class fields end by ASI like statements do.
 function isStatement(node: Node): boolean {
-	return /(?:Statement|Declaration)$/.test(node.type);
+	return /(?:Statement|Declaration)$|^(?:PropertyDefinition|AccessorProperty)$/.test(node.type);
+}
+
+/**
+ * Marks each result range that ends where a source node starts, or that begins a source node
+ * which outlasts it. Only code after such a range may join a node that starts in its text.
+ */
+function markAnchored(ast: object, oldRanges: Range[], newRanges: Range[]): void {
+	const reach = new Map<number, number>();
+	visit(ast, (node) => {
+		if (node.start === node.end || node.type === 'AstroRoot' || node.type === 'Program') return;
+		reach.set(node.start, Math.max(reach.get(node.start) ?? 0, node.end));
+	});
+	// Touching edits merge the same way in both lists, so the ranges pair up by index.
+	oldRanges.forEach((r, i) => {
+		newRanges[i].replaces = r.end > r.start;
+		newRanges[i].anchored = reach.has(r.end) || (reach.get(r.start) ?? 0) > r.end;
+	});
 }
 
 function isHighSurrogate(s: string, i: number): boolean {
@@ -289,8 +360,9 @@ function checkFrontmatterPrefix(
  * A range that touches an edge (ends at the start, starts at the end, or begins or finishes the
  * node from inside) may or may not become part of the node, so a source edge there may land at
  * either end of the range's result text. Result positions are exact (`exact`). A node whose edge
- * is formed by a non-empty range from inside may be new in the result (inserted text) or gone
- * from it (removed text), so it needs no match, though nodes of the other tree may match it.
+ * is formed by a non-empty range from inside may need no match (see `edgeOptional`), though
+ * nodes of the other tree may match it. Throws for a result node that starts in an edit's text
+ * and takes in code after it that the edit does not lead into.
  */
 function classify(node: Node, ranges: Range[], exact: boolean) {
 	const { start, end } = node;
@@ -300,17 +372,31 @@ function classify(node: Node, ranges: Range[], exact: boolean) {
 	let enclosing = false;
 	let optional = false;
 	const first = ranges[i];
+	// Code after an edit must not join a node that starts in the edit's text (`if (x)` added after
+	// a statement), unless the edit leads into that code.
+	if (exact && first && first.start <= start && start < first.end && end > first.end) {
+		if (!first.anchored) {
+			throw new Error(
+				`${CHANGED}: ${node.type} at ${start}-${end} of the result starts in an edit and takes in the code after it. Insert directly before that code instead.`,
+			);
+		}
+	}
 	if (first && first.start <= start) {
-		// Covers the node or cuts its start.
-		if (first.end >= end || (first.start < start && first.end > start)) return null;
+		// Covers the node or cuts its start. A result node that starts inside replaced text and
+		// outlasts it is compared as if it started with that text.
+		if (first.end >= end) return null;
+		if (first.start < start && first.end > start) {
+			if (!exact || !first.replaces) return null;
+			starts = [first.start];
+		}
 		if (!exact) {
 			starts = [first.start + shift, first.end + first.shift];
 			// Text that ends a line before a statement is a separate statement, never part of it.
-			if (first.end === start && isStatement(node) && LINE_END.test(first.text)) {
+			if (first.end === start && isStatement(node) && breaksLineAtEnd(first.text)) {
 				starts = [first.end + first.shift];
 			}
 		}
-		if (first.start === start && first.end > start) optional = true;
+		if (first.end > start) optional = edgeOptional(node, exact, first);
 		shift = first.shift;
 		i++;
 	}
@@ -323,14 +409,19 @@ function classify(node: Node, ranges: Range[], exact: boolean) {
 			shift = r.shift;
 			continue;
 		}
-		if (r.start < end && r.end > end) return null;
+		if (r.start < end && r.end > end) {
+			if (!exact || !r.replaces) return null;
+			ends = [r.end];
+		}
 		// Starts at the end, or finishes the node from inside.
 		if (!exact) {
 			ends = [r.start + shift, r.end + r.shift];
 			// Text on a new line after a statement must not continue it (ASI, `/` read as division).
-			if (r.start === end && isStatement(node) && LINE_START.test(r.text)) ends = [r.start + shift];
+			if (r.start === end && isStatement(node) && breaksLineAtStart(r.text)) {
+				ends = [r.start + shift];
+			}
 		}
-		if (r.start < end) optional = true;
+		if (r.start < end) optional = edgeOptional(node, exact, r);
 		break;
 	}
 	return { starts, ends: ends ?? [end + shift], enclosing, optional };
