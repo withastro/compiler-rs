@@ -23,6 +23,10 @@
       "types": "./dist/utils.d.mts",
       "default": "./dist/utils.mjs"
     },
+    "./edits": {
+      "types": "./dist/edits.d.mts",
+      "default": "./dist/edits.mjs"
+    },
     "./package.json": "./package.json"
   },
   "main": "./dist/index.mjs",
