@@ -2,21 +2,24 @@ import type {
 	AstroComment,
 	AstroDoctype,
 	AstroFrontmatter,
-	AstroRoot,
 	AstroScript,
-	JSXElement,
+	ComponentNode,
+	CustomElementNode,
+	ElementNode,
+	FragmentNode,
 	JSXExpressionContainer,
-	JSXFragment,
 	JSXSpreadChild,
 	JSXText,
 	LiteralNode,
 	Node,
 	ParentNode,
+	RootNode,
 	TagLikeNode,
+	WhitespaceNode,
 } from './ast.js';
 
 /**
- * Called by {@link walk} and {@link walkAsync} for each node.
+ * Called by {@link walk} for each node.
  *
  * @param node The node being visited.
  * @param parent The node holding `node`; `undefined` for the node the walk started from.
@@ -25,7 +28,13 @@ import type {
  * `parent[key][index] === node`.
  * @returns `false` to skip the children of `node`. Any other value continues the walk.
  */
-export type Visitor = (
+export type Visitor = (node: Node, parent?: Node, index?: number, key?: string) => void | boolean;
+
+/**
+ * Called by {@link walkAsync} for each node. Like {@link Visitor}, but may return a promise, which
+ * is awaited before the walk goes on.
+ */
+export type AsyncVisitor = (
 	node: Node,
 	parent?: Node,
 	index?: number,
@@ -40,10 +49,16 @@ function isNode(value: unknown): value is Node {
 	);
 }
 
-// `comments` holds JavaScript comments, which are not nodes. `parent` is skipped so that a caller
-// adding a `parent` property to each node does not make the walk loop; other back-references do.
-function isChildKey(key: string): boolean {
-	return key !== 'comments' && key !== 'parent';
+// The root's `comments` holds JavaScript comments, which are not nodes. `parent` is declared on
+// every node type as the back-reference to its parent, so following it would loop; other
+// back-references a caller adds do.
+function isChildKey(node: Node, key: string): boolean {
+	return key !== 'parent' && !(key === 'comments' && node.type === 'AstroRoot');
+}
+
+function start(node: Node): Frame[] {
+	if (!isNode(node)) throw new TypeError('walk: expected an AST node with a string `type`');
+	return [{ node, parent: undefined, index: undefined, key: undefined }];
 }
 
 interface Frame {
@@ -61,7 +76,7 @@ function pushChildren(stack: Frame[], node: Node): void {
 	const keys = Object.keys(record);
 	for (let k = keys.length - 1; k >= 0; k--) {
 		const key = keys[k];
-		if (!isChildKey(key)) continue;
+		if (!isChildKey(node, key)) continue;
 		const value = record[key];
 		if (Array.isArray(value)) {
 			for (let i = value.length - 1; i >= 0; i--) {
@@ -81,8 +96,15 @@ function pushChildren(stack: Frame[], node: Node): void {
  * Children are visited in property order, then array order. That is source order except where the
  * ESTree shape differs, for example a `TemplateLiteral` lists all `quasis` before `expressions`.
  *
- * The walk is synchronous: a promise returned by `callback` is not awaited. Use
- * {@link walkAsync} for asynchronous callbacks.
+ * The walk is synchronous and `callback` must be too. Use {@link walkAsync} for asynchronous
+ * callbacks.
+ *
+ * The children of a node are queued together once `callback` has returned for that node, before
+ * any of them is visited. Removing or inserting siblings during the walk therefore gives stale
+ * `index` values and still visits removed nodes: treat siblings as read-only and apply such
+ * changes after the walk. Changing the children of the node being visited is safe.
+ *
+ * @throws {TypeError} If `node` is not an AST node.
  *
  * @example
  * walk(ast, (node) => {
@@ -91,7 +113,7 @@ function pushChildren(stack: Frame[], node: Node): void {
  * });
  */
 export function walk(node: Node, callback: Visitor): void {
-	const stack: Frame[] = [{ node, parent: undefined, index: undefined, key: undefined }];
+	const stack = start(node);
 	for (let frame = stack.pop(); frame; frame = stack.pop()) {
 		if (callback(frame.node, frame.parent, frame.index, frame.key) === false) continue;
 		pushChildren(stack, frame.node);
@@ -101,9 +123,11 @@ export function walk(node: Node, callback: Visitor): void {
 /**
  * Like {@link walk}, but awaits each callback before visiting further nodes, so callbacks run one
  * at a time in the same order. A callback resolving to `false` skips the children of its node.
+ * Siblings are queued the same way, so the same read-only rule applies. Rejects with the first
+ * error a callback throws or rejects with, without visiting further nodes.
  */
-export async function walkAsync(node: Node, callback: Visitor): Promise<void> {
-	const stack: Frame[] = [{ node, parent: undefined, index: undefined, key: undefined }];
+export async function walkAsync(node: Node, callback: AsyncVisitor): Promise<void> {
+	const stack = start(node);
 	for (let frame = stack.pop(); frame; frame = stack.pop()) {
 		if ((await callback(frame.node, frame.parent, frame.index, frame.key)) === false) continue;
 		pushChildren(stack, frame.node);
@@ -134,7 +158,7 @@ function isComponentName(name: string): boolean {
  */
 export const is = {
 	/** The root node of a document. */
-	root(node: Node): node is AstroRoot {
+	root(node: Node): node is RootNode {
 		return node.type === 'AstroRoot';
 	},
 	/** The frontmatter block. Its `program` holds the JavaScript. Present even when the file has no frontmatter. */
@@ -158,33 +182,34 @@ export const is = {
 		return node.type === 'JSXText';
 	},
 	/** Template text made of whitespace only. */
-	whitespace(node: Node): node is JSXText {
+	whitespace(node: Node): node is WhitespaceNode {
 		return node.type === 'JSXText' && node.value.trim().length === 0;
 	},
 	/** A `{...}` expression or `{...spread}` child in the template or in an attribute value. */
 	expression(node: Node): node is JSXExpressionContainer | JSXSpreadChild {
 		return node.type === 'JSXExpressionContainer' || node.type === 'JSXSpreadChild';
 	},
-	/** An HTML element: a tag name not starting with an uppercase letter, without `-`, `.` or `:`. */
-	element(node: Node): node is JSXElement {
+	/** An HTML element: a tag name not starting with an uppercase letter, without `-` or `.`. */
+	element(node: Node): node is ElementNode {
 		const name = tagName(node);
 		return name !== undefined && !isComponentName(name) && !name.includes('-');
 	},
 	/**
-	 * A component: a tag name starting with an uppercase letter or containing `.` or `:`, other
-	 * than `Fragment`. The parser currently reads a namespaced tag such as `<svg:rect>` as `svg`.
+	 * A component: a tag name starting with an uppercase letter, or a member name such as
+	 * `<Foo.Bar>`, other than `Fragment`. The parser reads a namespaced tag such as `<svg:rect>` as
+	 * `svg`, so it is an element.
 	 */
-	component(node: Node): node is JSXElement {
+	component(node: Node): node is ComponentNode {
 		const name = tagName(node);
 		return name !== undefined && name !== 'Fragment' && isComponentName(name);
 	},
 	/** A custom element: a tag name containing `-` that is not a component name. */
-	customElement(node: Node): node is JSXElement {
+	customElement(node: Node): node is CustomElementNode {
 		const name = tagName(node);
 		return name !== undefined && !isComponentName(name) && name.includes('-');
 	},
 	/** A `<>` fragment or a `<Fragment>` element. */
-	fragment(node: Node): node is JSXElement | JSXFragment {
+	fragment(node: Node): node is FragmentNode {
 		return node.type === 'JSXFragment' || tagName(node) === 'Fragment';
 	},
 	/** Any element, component, custom element or fragment. */

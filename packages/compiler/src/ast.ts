@@ -5,6 +5,7 @@
 import type {
 	AstroComment,
 	AstroDoctype,
+	AstroFrontmatter,
 	AstroRoot,
 	JSXElement,
 	JSXFragment,
@@ -23,8 +24,26 @@ export interface Comment {
 
 /** The root node returned by `parse()`, with the JavaScript comments of the whole file. */
 export interface RootNode extends AstroRoot {
+	/** Always present; empty when the file has no frontmatter. */
+	frontmatter: AstroFrontmatter;
 	comments: Comment[];
 }
+
+// Type-only brand. The guards that check part of a type (a `JSXElement` with some names, a
+// `JSXText` with some values) narrow to these branded subtypes, so a `false` result keeps the
+// whole type in the union instead of removing it.
+declare const kind: unique symbol;
+
+/** A `JSXElement` matched by `is.element`. */
+export type ElementNode = JSXElement & { readonly [kind]: 'element' };
+/** A `JSXElement` matched by `is.component`. */
+export type ComponentNode = JSXElement & { readonly [kind]: 'component' };
+/** A `JSXElement` matched by `is.customElement`. */
+export type CustomElementNode = JSXElement & { readonly [kind]: 'customElement' };
+/** A `JSXFragment`, or a `JSXElement` named `Fragment`, matched by `is.fragment`. */
+export type FragmentNode = JSXFragment | (JSXElement & { readonly [kind]: 'fragment' });
+/** A `JSXText` matched by `is.whitespace`. */
+export type WhitespaceNode = JSXText & { readonly [kind]: 'whitespace' };
 
 /** Nodes matched by `is.tag`. */
 export type TagLikeNode = JSXElement | JSXFragment;
