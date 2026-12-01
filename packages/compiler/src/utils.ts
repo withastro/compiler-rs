@@ -140,6 +140,15 @@ interface Summary {
 const UNANCHORED = new Set(['AstroRoot', 'Program', 'JSXText']);
 const CHANGED = 'Edits changed how the code around them is parsed';
 
+// Sibling elements in an expression are wrapped in a fragment whose edges have no source text, so
+// they move with an edit next to them; the fragment node itself is still compared.
+function isImplicitFragmentEdge(node: Span & { type: string }): boolean {
+	return (
+		node.start === node.end &&
+		(node.type === 'JSXOpeningFragment' || node.type === 'JSXClosingFragment')
+	);
+}
+
 function isHighSurrogate(s: string, i: number): boolean {
 	return (s.charCodeAt(i) & 0xfc00) === 0xd800;
 }
@@ -266,7 +275,7 @@ function summarize(ast: object, ranges: Range[], length: number): Summary {
 			if (node.end > pos) text.fill(1, pos + shift, node.end + shift);
 			return;
 		}
-		if (UNANCHORED.has(node.type)) return;
+		if (UNANCHORED.has(node.type) || isImplicitFragmentEdge(node)) return;
 		const placed = classify(node, ranges);
 		if (!placed) return;
 		const start = node.start + placed.startShift;
