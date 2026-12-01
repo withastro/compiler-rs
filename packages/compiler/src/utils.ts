@@ -1,5 +1,6 @@
 import { parseAstroSync } from '@astrojs/compiler-binding';
 import { mapParseResult } from './shared.js';
+import type { ParseResult } from './types.js';
 
 // Stub: serialize is not yet implemented in the Rust compiler.
 export function serialize(_ast: any, _options?: any): string {
@@ -17,11 +18,10 @@ export interface Edit extends Span {
 	text: string;
 }
 
-export interface EditResult {
+/** The edited source, with its AST and diagnostics as `parse(code)` returns them. */
+export interface EditResult extends ParseResult {
 	/** The edited source. */
 	code: string;
-	/** The AST of `code`, as `parse(code).ast` returns it. */
-	ast: Record<string, any>;
 }
 
 /** Inserts `text` directly before `target`. */
@@ -35,12 +35,12 @@ export function insertAfter(target: Span, text: string): Edit {
 }
 
 /** Replaces the source text of `target` with `text`. */
-export function replace(target: Span, text: string): Edit {
+export function replaceNode(target: Span, text: string): Edit {
 	return { start: target.start, end: target.end, text };
 }
 
 /** Removes the source text of `target`. */
-export function remove(target: Span): Edit {
+export function removeNode(target: Span): Edit {
 	return { start: target.start, end: target.end, text: '' };
 }
 
@@ -60,7 +60,7 @@ export function remove(target: Span): Edit {
  * well-formed string or overlaps another edit; if `source` or the result has parse errors; or if
  * the edits change how the code around them is parsed.
  */
-export function applyEdits(source: string, edits: Edit[]): EditResult {
+export function applyEdits(source: string, edits: readonly Edit[]): EditResult {
 	const sorted = edits
 		.map(({ start, end, text }, index) => {
 			if (
@@ -71,7 +71,7 @@ export function applyEdits(source: string, edits: Edit[]): EditResult {
 				end > source.length
 			) {
 				throw new Error(
-					`Edit ${index}: range ${start}-${end} is outside the source (length ${source.length})`,
+					`Edit ${index}: invalid range ${start}-${end} (source length ${source.length})`,
 				);
 			}
 			// With the `u` flag, only unpaired surrogates match.
@@ -92,7 +92,7 @@ export function applyEdits(source: string, edits: Edit[]): EditResult {
 		}
 	}
 
-	const sourceAst = parseOrThrow(
+	const { ast: sourceAst } = parseOrThrow(
 		source,
 		'The source has parse errors, so edits to it cannot be verified',
 	);
@@ -112,13 +112,13 @@ export function applyEdits(source: string, edits: Edit[]): EditResult {
 	}
 	code += source.slice(pos);
 
-	const resultAst = parseOrThrow(code, 'The edited source has parse errors');
+	const result = parseOrThrow(code, 'The edited source has parse errors');
 	compare(
 		summarize(sourceAst, oldRanges, code.length),
-		summarize(resultAst, newRanges, code.length),
+		summarize(result.ast, newRanges, code.length),
 		code,
 	);
-	return { code, ast: resultAst };
+	return { code, ...result };
 }
 
 // #region Verification
@@ -148,8 +148,8 @@ function isLowSurrogate(s: string, i: number): boolean {
 	return (s.charCodeAt(i) & 0xfc00) === 0xdc00;
 }
 
-function parseOrThrow(source: string, message: string): Record<string, any> {
-	let result: ReturnType<typeof mapParseResult>;
+function parseOrThrow(source: string, message: string): ParseResult {
+	let result: ParseResult;
 	try {
 		result = mapParseResult(parseAstroSync(source));
 	} catch (cause) {
@@ -161,7 +161,7 @@ function parseOrThrow(source: string, message: string): Record<string, any> {
 		const at = error.labels[0];
 		throw new Error(`${message}: ${error.text}${at ? ` (${at.line}:${at.column})` : ''}`);
 	}
-	return result.ast;
+	return result;
 }
 
 // Edits that touch are merged, so a node lying between them counts as cut, not outside.
@@ -173,6 +173,22 @@ function addRange(ranges: Range[], start: number, end: number, shift: number): v
 	} else {
 		ranges.push({ start, end, shift });
 	}
+}
+
+/**
+ * Returns the index of the first range that ends after `pos`, or at `pos` too when `inclusive`.
+ * `ranges` is sorted and does not overlap, so a binary search keeps verification near-linear.
+ */
+function firstRangeAfter(ranges: Range[], pos: number, inclusive: boolean): number {
+	let low = 0;
+	let high = ranges.length;
+	while (low < high) {
+		const mid = (low + high) >>> 1;
+		const end = ranges[mid].end;
+		if (end > pos || (inclusive && end === pos)) high = mid;
+		else low = mid + 1;
+	}
+	return low;
 }
 
 function isNode(value: any): value is Span & { type: string } {
@@ -209,14 +225,14 @@ function signature(node: object): string {
  * start and end into result offsets.
  */
 function classify(node: Span, ranges: Range[]) {
-	let startShift = 0;
-	let endShift = 0;
-	let enclosing = false;
 	const empty = node.start === node.end;
-	for (const r of ranges) {
-		if (r.end <= node.start && !(empty && r.end === node.start)) {
-			startShift = endShift = r.shift;
-		} else if (r.start >= node.end && !(empty && r.start === node.end)) {
+	const first = firstRangeAfter(ranges, node.start, empty);
+	const startShift = first > 0 ? ranges[first - 1].shift : 0;
+	let endShift = startShift;
+	let enclosing = false;
+	for (let i = first; i < ranges.length; i++) {
+		const r = ranges[i];
+		if (r.start >= node.end && !(empty && r.start === node.end)) {
 			break;
 		} else if (r.start > node.start && r.end < node.end) {
 			enclosing = true;
@@ -238,12 +254,10 @@ function summarize(ast: object, ranges: Range[], length: number): Summary {
 	visit(ast, (node) => {
 		if (node.type === 'JSXText') {
 			let pos = node.start;
-			let shift = 0;
-			for (const r of ranges) {
-				if (r.end <= pos) {
-					shift = r.shift;
-					continue;
-				}
+			const first = firstRangeAfter(ranges, pos, false);
+			let shift = first > 0 ? ranges[first - 1].shift : 0;
+			for (let i = first; i < ranges.length; i++) {
+				const r = ranges[i];
 				if (r.start >= node.end) break;
 				if (r.start > pos) text.fill(1, pos + shift, r.start + shift);
 				pos = Math.max(pos, r.end);
@@ -276,7 +290,7 @@ function compare(before: Summary, after: Summary, code: string): void {
 	for (const [key, { count, node }] of after.keys) {
 		if ((before.keys.get(key)?.count ?? 0) < count) {
 			throw new Error(
-				`${CHANGED}: the result has an unexpected ${node.type} at ${node.start}-${node.end}.`,
+				`${CHANGED}: unexpected ${node.type} at ${node.start}-${node.end} of the result.`,
 			);
 		}
 	}
