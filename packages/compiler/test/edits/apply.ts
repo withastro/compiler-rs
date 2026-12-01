@@ -200,6 +200,15 @@ const title = 'Hi'
 		assert.equal(code, '<ul>{posts.map((i) => <li class="item">{i}</li>)}</ul>');
 	});
 
+	it('adds and removes sibling elements inside an expression', () => {
+		const source = '<div>{show && <p>x</p>}{show && <a /><b />}</div>';
+		const { code } = edit(source, (ast) => [
+			insertBefore(find(ast, element('p')), '<hr />'),
+			removeNode(find(ast, element('a'))),
+		]);
+		assert.equal(code, '<div>{show && <hr /><p>x</p>}{show && <b />}</div>');
+	});
+
 	it('edits style text and script code', () => {
 		const source = '<style>h1 { color: red; }</style><script>let a = 1;</script>';
 		const { code } = edit(source, (ast) => [
