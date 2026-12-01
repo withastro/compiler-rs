@@ -69,12 +69,19 @@ export function mapResult(
 	return result;
 }
 
-// Source text of each AST returned by `parse()`, so `serialize()` can copy JavaScript from it.
-const sources = new WeakMap<object, string>();
+/** What `serialize()` needs to know about an AST returned by `parse()`. */
+export interface ParseInfo {
+	/** The source text, which `serialize()` copies JavaScript from. */
+	source: string;
+	/** Whether the parse reported errors, in which case the AST is a placeholder. */
+	hasErrors: boolean;
+}
 
-/** The source text `ast` was parsed from, if it came from `parse()` in this module instance. */
-export function sourceOf(ast: object): string | undefined {
-	return sources.get(ast);
+const parseInfo = new WeakMap<object, ParseInfo>();
+
+/** How `ast` was parsed, if it came from `parse()` in this module instance. */
+export function parseInfoOf(ast: object): ParseInfo | undefined {
+	return parseInfo.get(ast);
 }
 
 /**
@@ -90,7 +97,10 @@ export function mapParseResult(
 	source: string,
 ): ParseResult {
 	const ast = JSON.parse(result.ast);
-	sources.set(ast, source);
+	parseInfo.set(ast, {
+		source,
+		hasErrors: result.diagnostics.some((d) => d.severity === 'error'),
+	});
 	return {
 		ast,
 		diagnostics: result.diagnostics,

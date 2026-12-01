@@ -2,7 +2,6 @@
 
 mod ast_comments;
 mod error;
-mod serialize;
 
 #[cfg(all(
     feature = "allocator",
@@ -587,61 +586,4 @@ impl Task for ParseTask {
 #[napi]
 pub fn parse_astro(source_text: String) -> AsyncTask<ParseTask> {
     AsyncTask::new(ParseTask { source_text })
-}
-
-/// Options for `serializeAstroSync`.
-#[napi(object)]
-pub struct SerializeOptions {
-    /// Print elements that have no children and no closing tag as `<x />`. When `false`, every
-    /// element gets a closing tag except HTML void elements such as `<br>`.
-    ///
-    /// @default true
-    pub self_close: Option<bool>,
-}
-
-/// Print an AST from `parseAstroSync` back to Astro source.
-///
-/// `ast` is the AST as a JSON string. `source` is the text the AST was parsed from: JavaScript
-/// (frontmatter, expressions, script content) is copied from it, so it is required when the AST
-/// holds any. Markup is printed from the AST, so elements, attributes, text and comments can be
-/// edited; JavaScript nodes can be kept, moved or removed, not edited or created.
-///
-/// The output is parsed again and compared with `ast`; the call throws if they differ.
-#[napi]
-pub fn serialize_astro_sync(
-    ast: String,
-    source: Option<String>,
-    options: Option<SerializeOptions>,
-) -> napi::Result<String> {
-    let fail = |message: String| napi::Error::from_reason(message);
-    let self_close = options.and_then(|o| o.self_close).unwrap_or(true);
-    let input = serialize::decode_json(&ast).map_err(|e| {
-        fail(format!(
-            "serialize() received an AST that is not valid JSON: {e}"
-        ))
-    })?;
-    let output = serialize::serialize(&input, source.as_deref(), self_close).map_err(fail)?;
-
-    let reparsed = parse_astro_impl(&output);
-    if let Some(error) = reparsed
-        .diagnostics
-        .iter()
-        .find(|d| matches!(d.severity, error::DiagnosticSeverity::Error))
-    {
-        return Err(fail(format!(
-            "serialize() printed source that does not parse: {}",
-            error.text
-        )));
-    }
-    let reparsed = serialize::decode_json(&reparsed.ast).map_err(|e| {
-        fail(format!(
-            "serialize() could not read the AST of its output: {e}"
-        ))
-    })?;
-    if let Some(path) = serialize::first_difference(&input, &reparsed) {
-        return Err(fail(format!(
-            "serialize() cannot print this AST faithfully: the output parses differently at `{path}`. JavaScript nodes can be kept, moved or removed, but not edited or created, and text cannot contain markup such as \"<\" or \"{{\""
-        )));
-    }
-    Ok(output)
 }

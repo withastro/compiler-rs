@@ -587,7 +587,7 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`)
 }
 
-const { CompactOptions, compileAstro, compileAstroSync, DiagnosticSeverity, extractStylesSync, parseAstro, parseAstroSync, ScopedStyleStrategy, serializeAstroSync, SourcemapOption } = nativeBinding
+const { CompactOptions, compileAstro, compileAstroSync, DiagnosticSeverity, extractStylesSync, parseAstro, parseAstroSync, ScopedStyleStrategy, SourcemapOption } = nativeBinding
 export { CompactOptions }
 export { compileAstro }
 export { compileAstroSync }
@@ -596,5 +596,4 @@ export { extractStylesSync }
 export { parseAstro }
 export { parseAstroSync }
 export { ScopedStyleStrategy }
-export { serializeAstroSync }
 export { SourcemapOption }

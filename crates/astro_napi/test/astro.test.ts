@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { compileAstroSync, compileAstro, parseAstroSync, serializeAstroSync } from '../index.js';
+import { compileAstroSync, compileAstro } from '../index.js';
 
 describe('compileAstroSync', () => {
 	it('compiles a simple Astro component', () => {
@@ -112,18 +112,5 @@ describe('compileAstro (async)', () => {
 		assert.strictEqual(typeof result.scope, 'string');
 		assert.deepStrictEqual(result.css, []);
 		assert.deepStrictEqual(result.scripts, []);
-	});
-});
-
-describe('serializeAstroSync', () => {
-	it('prints a parsed AST back to its source', () => {
-		const source = '---\nconst name = "World";\n---\n<h1 class="title">Hello {name}!</h1>\n';
-		const { ast } = parseAstroSync(source);
-		assert.strictEqual(serializeAstroSync(ast, source), source);
-	});
-
-	it('throws when the AST holds JavaScript and no source is given', () => {
-		const { ast } = parseAstroSync('<p>{name}</p>');
-		assert.throws(() => serializeAstroSync(ast), /needs the source text for JavaScript/);
 	});
 });
