@@ -58,11 +58,19 @@ const { code } = applyEdits(source, [
 ```
 
 An edit is `{ start, end, text }`; `insertBefore`, `insertAfter`, `replaceNode` and `removeNode` build one from a node or
-from any `{ start, end }`. All offsets refer to the original source, in any order. Edits must not overlap.
+from any `{ start, end }`. All offsets refer to the original source, in UTF-16 code units, in any order; offset 0 is
+before a byte order mark. Edits must not overlap, but may touch. Several insertions at one offset are applied in array
+order, and an insertion at the start of a replaced range lands before the replacement.
 
 After applying the edits, the result is parsed again and returned as `{ code, ast, diagnostics }`, like `parse(code)` plus the code. `applyEdits` throws instead of returning if the result
 has parse errors or if code outside the edits is no longer parsed the way it was (for example an inserted
 `<!--` that would comment out the rest of the file). The source itself must parse without errors.
+
+An edit at the edge of a node may become part of that node and of the ancestors that share the edge, so wrapping
+`foo` in `wrap(foo)`, appending `.trim()` or adding an element after the last one in an expression all work. Their
+types, other edges and own data must still match, and text on a new line after a statement must not continue it.
+Text-only children stay `JSXText` when a rename makes an element raw (`is:raw`, `style`, `textarea`), so such a
+rename is accepted. If the parser itself fails, the error message starts with "Internal parser failure".
 
 ## Contributing
 
