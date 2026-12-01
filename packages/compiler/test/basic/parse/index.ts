@@ -1,6 +1,20 @@
 import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
 import { type ParseResult, parse } from '@astrojs/compiler-rs';
+import type {
+	AstroComment,
+	AstroDoctype,
+	JSXChild,
+	JSXElement,
+	JSXFragment,
+} from '@astrojs/compiler-rs/types';
+
+function tagNamed(name: string) {
+	return (n: JSXChild): n is JSXElement =>
+		n.type === 'JSXElement' &&
+		n.openingElement.name.type === 'JSXIdentifier' &&
+		n.openingElement.name.name === name;
+}
 
 const FIXTURE = `---
 const name = "World";
@@ -53,37 +67,31 @@ describe('parse', () => {
 	});
 
 	it('elements have attributes', () => {
-		const div = result.ast.body.find(
-			(n: any) => n.type === 'JSXElement' && n.openingElement.name.name === 'div',
-		);
+		const div = result.ast.body.find(tagNamed('div'));
 		assert.ok(div);
 		assert.equal(div.openingElement.attributes.length, 1);
-		assert.equal(div.openingElement.attributes[0].name.name, 'class');
+		const attribute = div.openingElement.attributes[0];
+		assert.ok(attribute.type === 'JSXAttribute' && attribute.name.type === 'JSXIdentifier');
+		assert.equal(attribute.name.name, 'class');
 	});
 
 	it('elements have children', () => {
-		const div = result.ast.body.find(
-			(n: any) => n.type === 'JSXElement' && n.openingElement.name.name === 'div',
-		);
+		const div = result.ast.body.find(tagNamed('div'));
 		assert.ok(div);
 		// <p> plus surrounding whitespace text nodes
 		assert.ok(div.children.length > 0);
-		const p = div.children.find(
-			(n: any) => n.type === 'JSXElement' && n.openingElement.name.name === 'p',
-		);
+		const p = div.children.find(tagNamed('p'));
 		assert.ok(p);
 	});
 
 	it('comment has value', () => {
-		const comment = result.ast.body.find((n: any) => n.type === 'AstroComment');
+		const comment = result.ast.body.find((n): n is AstroComment => n.type === 'AstroComment');
 		assert.ok(comment);
 		assert.equal(comment.value, ' a comment ');
 	});
 
 	it('expression containers are parsed', () => {
-		const h1 = result.ast.body.find(
-			(n: any) => n.type === 'JSXElement' && n.openingElement.name.name === 'h1',
-		);
+		const h1 = result.ast.body.find(tagNamed('h1'));
 		assert.ok(h1);
 		const expr = h1.children.find((n: any) => n.type === 'JSXExpressionContainer');
 		assert.ok(expr);
@@ -100,7 +108,7 @@ describe('parse', () => {
 describe('parse: doctype', () => {
 	it('parses doctype', async () => {
 		const { ast } = await parse('<!doctype html>\n<html><head></head><body></body></html>');
-		const doctype = ast.body.find((n: any) => n.type === 'AstroDoctype');
+		const doctype = ast.body.find((n): n is AstroDoctype => n.type === 'AstroDoctype');
 		assert.ok(doctype);
 		assert.equal(doctype.value, 'html');
 	});
@@ -109,7 +117,7 @@ describe('parse: doctype', () => {
 describe('parse: fragments', () => {
 	it('parses JSX fragments', async () => {
 		const { ast } = await parse('<>Hello</>');
-		const fragment = ast.body.find((n: any) => n.type === 'JSXFragment');
+		const fragment = ast.body.find((n): n is JSXFragment => n.type === 'JSXFragment');
 		assert.ok(fragment);
 		assert.ok(fragment.children.length > 0);
 	});
