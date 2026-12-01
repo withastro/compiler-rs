@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parse } from '@astrojs/compiler-rs';
-import { is, type Node, walk } from '@astrojs/compiler-rs/utils';
+import type { Node } from '@astrojs/compiler-rs/types';
+import { is, walk } from '@astrojs/compiler-rs/utils';
 
 const KINDS = [
 	'root',

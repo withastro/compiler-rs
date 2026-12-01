@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parse } from '@astrojs/compiler-rs';
-import { is, type Node, walk, walkAsync } from '@astrojs/compiler-rs/utils';
+import type { Node } from '@astrojs/compiler-rs/types';
+import { is, walk, walkAsync } from '@astrojs/compiler-rs/utils';
 
 type Visit = { node: Node; parent?: Node; index?: number; key?: string };
 
@@ -118,19 +119,51 @@ describe('walk', () => {
 		assert.equal(count, visits('<div><p>hi</p></div>').length);
 	});
 
-	it('finishes before returning and does not await callbacks', () => {
+	it('runs every callback before returning', () => {
 		const { ast } = parse('<div><p>hi</p></div>');
 		let count = 0;
-		walk(ast, async () => {
-			await Promise.resolve();
-			count++;
-		});
-		assert.equal(count, 0);
-		let syncCount = 0;
+		let late = 0;
 		walk(ast, () => {
-			syncCount++;
+			count++;
+			queueMicrotask(() => late++);
 		});
-		assert.equal(syncCount, visits('<div><p>hi</p></div>').length);
+		assert.equal(count, visits('<div><p>hi</p></div>').length);
+		assert.equal(late, 0);
+	});
+
+	it('stops at the first error a callback throws', () => {
+		const { ast } = parse('<a /><b />');
+		const types: string[] = [];
+		assert.throws(
+			() =>
+				walk(ast, (node) => {
+					types.push(node.type);
+					if (node.type === 'JSXElement') throw new Error('boom');
+				}),
+			{ message: 'boom' },
+		);
+		assert.deepEqual(types, ['AstroRoot', 'AstroFrontmatter', 'Program', 'JSXElement']);
+	});
+
+	it('walks from a subtree, passing no parent for its start', () => {
+		const { ast } = parse('<div><p>{a}</p></div><span />');
+		const div = ast.body[0];
+		assert.equal(div.type, 'JSXElement');
+		const all: Visit[] = [];
+		walk(div, (node, parent, index, key) => {
+			all.push({ node, parent, index, key });
+		});
+		assert.equal(all[0].node, div);
+		assert.deepEqual([all[0].parent, all[0].index, all[0].key], [undefined, undefined, undefined]);
+		const types = all.map((v) => v.node.type);
+		assert.ok(types.includes('JSXExpressionContainer'));
+		assert.ok(!all.some((v) => v.node === ast.body[1]));
+	});
+
+	it('throws a TypeError when the start is not a node', () => {
+		for (const value of [null, undefined, 'x', {}, [], { type: 1 }]) {
+			assert.throws(() => walk(value as unknown as Node, () => {}), TypeError);
+		}
 	});
 
 	it('walks trees deeper than the call stack allows recursion', () => {
@@ -154,6 +187,25 @@ describe('walkAsync', () => {
 			order.push(node.type);
 		});
 		assert.deepEqual(order, expected);
+	});
+
+	it('rejects with the first error a callback rejects with and stops', async () => {
+		const types: string[] = [];
+		await assert.rejects(
+			walkAsync(parse('<a /><b />').ast, async (node) => {
+				types.push(node.type);
+				if (node.type === 'JSXElement') throw new Error('boom');
+			}),
+			{ message: 'boom' },
+		);
+		assert.deepEqual(types, ['AstroRoot', 'AstroFrontmatter', 'Program', 'JSXElement']);
+	});
+
+	it('rejects with a TypeError when the start is not a node', async () => {
+		await assert.rejects(
+			walkAsync(null as unknown as Node, () => {}),
+			TypeError,
+		);
 	});
 
 	it('skips the children of a node when the callback resolves to false', async () => {

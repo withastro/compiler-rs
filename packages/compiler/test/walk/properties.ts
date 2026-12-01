@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from '@astrojs/compiler-rs';
-import { is, type Node, walk } from '@astrojs/compiler-rs/utils';
+import type { Node } from '@astrojs/compiler-rs/types';
+import { is, walk } from '@astrojs/compiler-rs/utils';
 import type * as TS from 'typescript';
 
 // Runs over every `.astro` fixture in the repository's crates.
@@ -86,7 +87,7 @@ describe('walk over the repository fixtures', () => {
 	});
 
 	for (const [name, check] of Object.entries({
-		'visits every node once, matching an independent count': checkCounts,
+		'visits every node once, as many as the objects with a string `type` in the JSON': checkCounts,
 		'splits the template layer between the kind guards': checkKinds,
 		'only meets node types and keys declared in ast.generated.ts': checkDeclared,
 	})) {
@@ -96,18 +97,19 @@ describe('walk over the repository fixtures', () => {
 	}
 
 	function checkCounts(ast: ReturnType<typeof parse>['ast'], file: string) {
-		let independent = 0;
+		// Uses the same test for a node as the walk, so this checks traversal, not that test.
+		let objects = 0;
 		JSON.parse(JSON.stringify(ast), (_key, value) => {
-			if (value && typeof value === 'object' && typeof value.type === 'string') independent++;
+			if (value && typeof value === 'object' && typeof value.type === 'string') objects++;
 			return value;
 		});
-		independent -= ast.comments.length;
+		objects -= ast.comments.length;
 		const seen = new Set<Node>();
 		walk(ast, (node) => {
 			assert.ok(!seen.has(node), `${file}: ${node.type} visited twice`);
 			seen.add(node);
 		});
-		assert.equal(seen.size, independent, file);
+		assert.equal(seen.size, objects, file);
 	}
 
 	function checkKinds(ast: ReturnType<typeof parse>['ast'], file: string) {
