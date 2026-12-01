@@ -84,6 +84,12 @@ const EXACT: [string, string][] = [
 	['style', '<style>a > b { color: red; }</style>'],
 	['is:raw', '<pre is:raw>{not an expression} <b></pre>'],
 	['non-ASCII and astral characters', '<p title="é😀">é😀 {a} 😀{b}</p>{c}'],
+	['CRLF line endings', '---\r\nconst a = 1;\r\n---\r\n<p>{a}</p>\r\n'],
+	['lone surrogates', '---\nconst s = "\\uD800";\n---\n<p>{"\\uDC00"}</p>'],
+	['number out of range', '---\nconst n = 1e999;\n---\n<p>{n}</p>'],
+	['deeply nested elements', `${'<div>'.repeat(300)}${'</div>'.repeat(300)}`],
+	['long call chain', `---\nconst p = a${'.then(f)'.repeat(300)};\n---\n`],
+	['long binary expression', `---\nconst s = ${'"a" + '.repeat(1000)}"a";\n---\n`],
 ];
 
 describe('serialize/forms', () => {
@@ -152,6 +158,37 @@ describe('serialize/edits', () => {
 		assert.equal(serialize(ast), '<p><i>{b}</i></p>');
 	});
 
+	it('removes an element between text nodes', () => {
+		const { ast } = parse('<div>\n  <a />\n  <b />\n</div><p>a<br>b</p>');
+		ast.body[0].children.splice(1, 1);
+		ast.body[1].children.splice(1, 1);
+		assert.equal(serialize(ast), '<div>\n  \n  <b />\n</div><p>ab</p>');
+	});
+
+	it('adds text next to a text node', () => {
+		const { ast } = parse('<p>a</p>');
+		ast.body[0].children.push({ type: 'JSXText', value: 'b' });
+		assert.equal(serialize(ast), '<p>ab</p>');
+	});
+
+	it('adds and removes children of an implicit fragment', () => {
+		const { ast } = parse('{ok && <a /><b />}');
+		ast.body[0].expression.right.children.push({
+			type: 'JSXElement',
+			openingElement: { type: 'JSXOpeningElement', name: { type: 'JSXIdentifier', name: 'c' } },
+			children: [],
+		});
+		assert.equal(serialize(ast), '{ok && <a /><b /><c />}');
+
+		const list = '{\n  <li>a</li>\n  <li>b</li>\n  <li>c</li>\n}';
+		const first = parse(list);
+		first.ast.body[0].expression.children.splice(0, 2);
+		assert.equal(serialize(first.ast), '{\n  <li>b</li>\n  <li>c</li>\n}');
+		const last = parse(list);
+		last.ast.body[0].expression.children.splice(3, 2);
+		assert.equal(serialize(last.ast), '{\n  <li>a</li>\n  <li>b</li>\n}');
+	});
+
 	it('moves an expression container', () => {
 		const { ast } = parse('<div>{a}</div><p>{b}</p>');
 		const [div, p] = ast.body;
@@ -210,7 +247,7 @@ describe('serialize/failures', () => {
 
 	it('rejects text that parses as markup', () => {
 		const { ast } = parse('<p>x</p>');
-		ast.body[0].children[0].value = 'a < b';
+		ast.body[0].children[0].value = 'a {b}';
 		assert.throws(() => serialize(ast), /serialize\(\)/);
 	});
 
@@ -225,6 +262,36 @@ describe('serialize/failures', () => {
 		const ast = structuredClone(parse(input).ast);
 		assert.throws(() => serialize(ast), /needs the source text for JavaScript: pass \{ source \}/);
 		assert.equal(serialize(ast, { source: input }), input);
+	});
+
+	it('rejects an edited raw of a JavaScript literal', () => {
+		const { ast } = parse('---\nimport a from "./a";\n---\n<p t={"x"} />');
+		ast.frontmatter.program.body[0].source.raw = '"./b"';
+		assert.throws(() => serialize(ast), /parses differently at `frontmatter\.program/);
+		const other = parse('<p t={"x"} />');
+		other.ast.body[0].openingElement.attributes[0].value.expression.raw = '"y"';
+		assert.throws(() => serialize(other.ast), /parses differently at `body\[0\]\.openingElement/);
+	});
+
+	it('rejects a node that is not the root', () => {
+		const { ast } = parse('<p>x</p>');
+		assert.throws(() => serialize(ast.body[0]), /expects the AstroRoot returned by parse\(\)/);
+	});
+
+	it('rejects new markup in place of markup inside an expression', () => {
+		const { ast } = parse('{ok && <a />}');
+		ast.body[0].expression.right = {
+			type: 'JSXElement',
+			openingElement: { type: 'JSXOpeningElement', name: { type: 'JSXIdentifier', name: 'b' } },
+			children: [],
+		};
+		assert.throws(() => serialize(ast), /edited in place, but not replaced by a new node/);
+	});
+
+	it('rejects an attribute value with both quote characters', () => {
+		const { ast } = parse('<p t="x" />');
+		ast.body[0].openingElement.attributes[0].value.value = `"it's"`;
+		assert.throws(() => serialize(ast), /contains both " and '/);
 	});
 
 	it('rejects an unknown node type', () => {
