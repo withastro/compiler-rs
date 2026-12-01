@@ -132,6 +132,16 @@ describe('walk', () => {
 		});
 		assert.equal(syncCount, visits('<div><p>hi</p></div>').length);
 	});
+
+	it('walks trees deeper than the call stack allows recursion', () => {
+		const terms = 20_000;
+		const { ast } = parse(`{${Array(terms).fill('a').join(' + ')}}`);
+		let identifiers = 0;
+		walk(ast, (node) => {
+			if (node.type === 'Identifier') identifiers++;
+		});
+		assert.equal(identifiers, terms);
+	});
 });
 
 describe('walkAsync', () => {

@@ -1,4 +1,4 @@
-// Also a type test, not run in CI. From packages/compiler, after a build:
+// Also a type test: CI runs it but does not type-check it. From packages/compiler, after a build:
 // npx tsc --noEmit --strict --target ES2022 --module Node16 --moduleResolution Node16 --skipLibCheck test/walk/*.ts
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
