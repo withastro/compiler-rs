@@ -400,6 +400,41 @@ const title = 'Hi'
 				'<div>{show && <p /><br />}</div>',
 			],
 			[
+				'wraps a statement in an `if` inserted before it',
+				'---\na();\nfoo();\n---\n',
+				(ast) => [insertBefore(ast.frontmatter.program.body[1], 'if (x) ')],
+				'---\na();\nif (x) foo();\n---\n',
+			],
+			[
+				'adds a comment after a statement',
+				'---\nconst a = f\nfoo()\n---\n',
+				(ast) => [insertAfter(ast.frontmatter.program.body[0], ' // note')],
+				'---\nconst a = f // note\nfoo()\n---\n',
+			],
+			[
+				'adds a class field on a new line',
+				'---\nclass K {\n  x = 1\n  z = 3\n}\n---\n',
+				(ast) => [
+					insertAfter(
+						find(ast, (n) => n.type === 'PropertyDefinition'),
+						'\n  y = 2',
+					),
+				],
+				'---\nclass K {\n  x = 1\n  y = 2\n  z = 3\n}\n---\n',
+			],
+			[
+				'binds an insert at an edge by operator precedence',
+				'<p>{a + b}</p>',
+				(ast) => [insertAfter(id('b')(ast), ' * c')],
+				'<p>{a + b * c}</p>',
+			],
+			[
+				'replaces an object with a member of the same kind',
+				'---\nv = a.b;\n---\n',
+				(ast) => [replaceNode(id('a')(ast), 'this.a')],
+				'---\nv = this.a.b;\n---\n',
+			],
+			[
 				'adds whitespace before the frontmatter fence',
 				'---\nconst a = 1;\n---\n<p />',
 				() => [{ start: 0, end: 0, text: '\n  \n' }],

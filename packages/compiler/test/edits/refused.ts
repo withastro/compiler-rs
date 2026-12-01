@@ -308,6 +308,113 @@ describe('applyEdits refuses', () => {
 		}
 	});
 
+	describe('edits that take in neighbouring code', () => {
+		const fm = (code: string) => `---\n${code}\n---\n<p>hi</p>\n`;
+		const offset = (source: string, needle: string) => {
+			const i = source.indexOf(needle);
+			assert.ok(i >= 0, needle);
+			return i;
+		};
+		const afterText = (source: string, needle: string, text: string) => {
+			const i = offset(source, needle) + needle.length;
+			return { start: i, end: i, text };
+		};
+		const beforeText = (source: string, needle: string, text: string) => {
+			const i = offset(source, needle);
+			return { start: i, end: i, text };
+		};
+		const replaceText = (source: string, needle: string, text: string) => {
+			const i = offset(source, needle);
+			return { start: i, end: i + needle.length, text };
+		};
+		const decl = fm('const a = f\nfoo()');
+		const calls = fm('a();\nfoo();');
+		const args = fm('f(a,\n  b)');
+		const cases: [string, string, (source: string) => any[]][] = [
+			// A comment before the line break must not let the next line continue the statement.
+			[
+				'a line comment, then a call on the next line',
+				decl,
+				(s) => [afterText(s, 'const a = f', ' // note\n(g)')],
+			],
+			[
+				'a block comment, then a call on the next line',
+				decl,
+				(s) => [afterText(s, 'const a = f', ' /* n */\n(g)')],
+			],
+			[
+				'a block comment holding the line break',
+				decl,
+				(s) => [afterText(s, 'const a = f', ' /*\n*/ (g)')],
+			],
+			[
+				'a comment and a call on the next line in two edits at one offset',
+				decl,
+				(s) => [afterText(s, 'const a = f', '/* n */'), afterText(s, 'const a = f', '\n(g)')],
+			],
+			[
+				'a block comment after a line break that tags the next template',
+				fm('a();\n`x`.trim()'),
+				(s) => [beforeText(s, '`x`', 'foo\n/* c */')],
+			],
+			[
+				'a class field merged with the next by ASI',
+				fm('class K {\n  x = 1\n  z = 3\n}'),
+				(s) => [afterText(s, 'x = 1', '\n  [y] = 2')],
+			],
+			// A prefix inserted after a node must not take in the code after it.
+			['`if` after a statement', calls, (s) => [afterText(s, 'a();', ' if (x)')]],
+			['`if` on a new line after a statement', calls, (s) => [afterText(s, 'a();', '\nif (x)')]],
+			['`while` after a statement', calls, (s) => [afterText(s, 'a();', ' while (x)')]],
+			['`for` after a statement', calls, (s) => [afterText(s, 'a();', '\nfor (const q of r)')]],
+			['a label after a statement', calls, (s) => [afterText(s, 'a();', ' lbl:')]],
+			[
+				'`export` before a declaration',
+				fm('a();\nconst z = 1;'),
+				(s) => [afterText(s, 'a();', '\nexport')],
+			],
+			[
+				'`export default` before a function',
+				fm('a();\nfunction f() {}'),
+				(s) => [afterText(s, 'a();', '\nexport default')],
+			],
+			[
+				'`if` in a blank line between statements',
+				fm('a();\n\nfoo();'),
+				(s) => [afterText(s, 'a();\n', 'if (x)')],
+			],
+			['an arrow before the next argument', args, (s) => [afterText(s, 'a,', ' () =>')]],
+			['`!` before the next argument', args, (s) => [afterText(s, 'a,', ' !')]],
+			// A replaced first or last child must keep its parents' types and own data.
+			['`new` by replacing a callee', fm('foo(x);'), (s) => [replaceText(s, 'foo', 'new foo')]],
+			[
+				'a declaration by replacing an assignment target',
+				fm('a = b;'),
+				(s) => [replaceText(s, 'a', 'let a')],
+			],
+			[
+				'a getter by replacing a method key',
+				fm('o = { a() {} };'),
+				(s) => [replaceText(s, 'a', 'get a')],
+			],
+			[
+				'an optional chain by replacing a parenthesized object',
+				fm('v = (a?.b).c;'),
+				(s) => [replaceText(s, '(a?.b)', 'a?.b')],
+			],
+			[
+				'a call by replacing a member with a leading space',
+				fm('v = a.b;'),
+				(s) => [replaceText(s, 'b', 'b() ')],
+			],
+		];
+		for (const [name, source, makeEdits] of cases) {
+			it(name, () => {
+				assert.throws(() => applyEdits(source, makeEdits(source)), CHANGED);
+			});
+		}
+	});
+
 	it('changes to a node next to an edit or to the enclosing expression', () => {
 		const source = '<p>{x}</p><p>{a + b}</p>';
 		assert.throws(
