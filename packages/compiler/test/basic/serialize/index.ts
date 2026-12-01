@@ -1,0 +1,261 @@
+// The first three tests are ported from `withastro/compiler` (MIT),
+// packages/compiler/test/parse/serialize.ts.
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import { parse } from '@astrojs/compiler-rs';
+import { parse as parseAsync } from '@astrojs/compiler-rs/async';
+import { type SerializeOptions, serialize } from '@astrojs/compiler-rs/utils';
+
+const FIXTURE = `---
+let value = 'world';
+let content = "Testing 123";
+---
+
+<style>
+  :root {
+    color: red;
+  }
+</style>
+
+<div>Hello {value}</div>
+
+<h1 name="value" set:html={content} empty {shorthand} expression={true} literal=\`tags\` {...spread}>Hello {value}</h1>
+
+<Fragment set:html={content} />
+
+<Markdown is:raw>
+  # Hello world!
+</Markdown>
+`;
+
+function roundTrip(input: string, options?: SerializeOptions): string {
+	return serialize(parse(input).ast, options);
+}
+
+function hasErrors(input: string): boolean {
+	return parse(input).diagnostics.some((d) => d.severity === 'error');
+}
+
+// Quoting of attribute values may change (`raw`), so it is not compared.
+const IGNORED_KEYS = new Set(['start', 'end', 'raw', 'comments']);
+
+function withoutSpans(ast: unknown): string {
+	return JSON.stringify(ast, (key, value) => (IGNORED_KEYS.has(key) ? undefined : value));
+}
+
+describe('serialize', () => {
+	it('round-trips the fixture', async () => {
+		const { ast } = await parseAsync(FIXTURE);
+		assert.equal(serialize(ast), FIXTURE);
+	});
+
+	it('self-closes elements', () => {
+		const { ast } = parse('<div />');
+		assert.equal(serialize(ast, { selfClose: false }), '<div></div>');
+		assert.equal(serialize(ast), '<div />');
+	});
+
+	it('keeps raw attribute quoting', () => {
+		const input = `<div name="value" single='quote' un=quote />`;
+		assert.equal(roundTrip(input), input);
+	});
+});
+
+const EXACT: [string, string][] = [
+	['frontmatter followed by a blank line', '---\nconst a = 1;\n---\n\n<p>{a}</p>\n'],
+	['no frontmatter', '<p>hi</p>\n'],
+	['frontmatter with markup', '---\nconst el = <b>{1}</b>;\n---\n{el}'],
+	['component and member names', '<Card.Body><my-element /><Foo /></Card.Body>'],
+	['empty element', '<div></div>'],
+	['fragment', '<><p>a</p></>'],
+	['attribute forms', '<a b c="d" e=\'f\' g=h {i} j={k} l=`m${n}` {...o} p={<q />} />'],
+	['map callback', '<ul>{items.map((item) => <li class="x">{item}</li>)}</ul>'],
+	['implicit fragment', '{ok ? <a /><b /> : null}'],
+	['implicit fragment with whitespace', '{\n  <li>a</li>\n  <li>b</li>\n}'],
+	['self-closing script', '<script src="a.js" /><p>x</p>'],
+	['parenthesised expression', '<p>{ ( a ) }</p>'],
+	['comment-only expression', '<p>{/* c */}</p>'],
+	['entities in text', '<p>&amp; &lt; &#123;</p>'],
+	['html comment', '<!-- a comment -->\n<p />'],
+	['doctype', '<!DOCTYPE html>\n<html></html>'],
+	['script with markup in a string', '<script>const a = "<b>";</script>'],
+	['inline script', '<script is:inline>if (a < b) {}</script>'],
+	['style', '<style>a > b { color: red; }</style>'],
+	['is:raw', '<pre is:raw>{not an expression} <b></pre>'],
+	['non-ASCII and astral characters', '<p title="é😀">é😀 {a} 😀{b}</p>{c}'],
+];
+
+describe('serialize/forms', () => {
+	for (const [name, input] of EXACT) {
+		it(name, () => {
+			assert.equal(roundTrip(input), input);
+		});
+	}
+
+	it('normalises tag whitespace, void elements and doctype casing', () => {
+		assert.equal(
+			roundTrip('<!doctype html><br><img\n  src="a"\n  alt="b"/>'),
+			'<!DOCTYPE html><br /><img src="a" alt="b" />',
+		);
+	});
+
+	it('adds a newline after the frontmatter', () => {
+		assert.equal(
+			roundTrip('---\nconst a = 1;\n---<p>{a}</p>'),
+			'---\nconst a = 1;\n---\n<p>{a}</p>',
+		);
+	});
+
+	it('prints void elements without a slash when selfClose is false', () => {
+		assert.equal(roundTrip('<br /><Foo />', { selfClose: false }), '<br><Foo></Foo>');
+	});
+});
+
+describe('serialize/edits', () => {
+	it('renames an element', () => {
+		const { ast } = parse('<div class="a">{x}</div>');
+		ast.body[0].openingElement.name.name = 'section';
+		assert.equal(serialize(ast), '<section class="a">{x}</section>');
+	});
+
+	it('adds, removes and reorders attributes', () => {
+		const { ast } = parse('<a href="/" {...rest} title=\'t\' />');
+		const attributes = ast.body[0].openingElement.attributes;
+		attributes.reverse();
+		attributes.splice(1, 1);
+		attributes.push({
+			type: 'JSXAttribute',
+			name: { type: 'JSXIdentifier', name: 'data-new' },
+			value: { type: 'Literal', value: 'yes' },
+		});
+		assert.equal(serialize(ast), '<a title=\'t\' href="/" data-new="yes" />');
+	});
+
+	it('changes an attribute value and keeps its quotes', () => {
+		const { ast } = parse("<a href='/old' un=quote />");
+		const [href, un] = ast.body[0].openingElement.attributes;
+		href.value.value = '/new';
+		un.value.value = 'two words';
+		assert.equal(serialize(ast), `<a href='/new' un="two words" />`);
+	});
+
+	it('changes text', () => {
+		const { ast } = parse('<p>old {x}</p>');
+		ast.body[0].children[0].value = 'new ';
+		assert.equal(serialize(ast), '<p>new {x}</p>');
+	});
+
+	it('removes a child', () => {
+		const { ast } = parse('<p><b>{a}</b><i>{b}</i></p>');
+		ast.body[0].children.splice(0, 1);
+		assert.equal(serialize(ast), '<p><i>{b}</i></p>');
+	});
+
+	it('moves an expression container', () => {
+		const { ast } = parse('<div>{a}</div><p>{b}</p>');
+		const [div, p] = ast.body;
+		[div.children, p.children] = [p.children, div.children];
+		assert.equal(serialize(ast), '<div>{b}</div><p>{a}</p>');
+	});
+
+	it('edits markup inside an expression', () => {
+		const { ast } = parse('{items.map((i) => <li>{i}</li>)}');
+		const li = ast.body[0].expression.arguments[0].body;
+		li.openingElement.name.name = 'dd';
+		assert.equal(serialize(ast), '{items.map((i) => <dd>{i}</dd>)}');
+	});
+
+	it('inserts a hand-built element', () => {
+		const { ast } = parse('<div>{a}</div>');
+		ast.body[0].children.push({
+			type: 'JSXElement',
+			openingElement: {
+				type: 'JSXOpeningElement',
+				name: { type: 'JSXIdentifier', name: 'em' },
+				attributes: [
+					{
+						type: 'JSXAttribute',
+						name: { type: 'JSXIdentifier', name: 'class' },
+						value: { type: 'Literal', value: 'note' },
+					},
+				],
+			},
+			children: [{ type: 'JSXText', value: 'new' }],
+		});
+		assert.equal(serialize(ast), '<div>{a}<em class="note">new</em></div>');
+	});
+
+	it('prints a hand-built tree without JavaScript and without source', () => {
+		const ast = {
+			type: 'AstroRoot',
+			body: [
+				{ type: 'AstroComment', value: ' hi ' },
+				{ type: 'JSXText', value: '\n' },
+			],
+		};
+		assert.equal(serialize(ast), '<!-- hi -->\n');
+	});
+});
+
+describe('serialize/failures', () => {
+	it('rejects an edited JavaScript node', () => {
+		const { ast } = parse('<p>{a}</p>');
+		ast.body[0].children[0].expression.name = 'b';
+		assert.throws(
+			() => serialize(ast),
+			/parses differently at `body\[0\]\.children\[0\]\.expression\.name`/,
+		);
+	});
+
+	it('rejects text that parses as markup', () => {
+		const { ast } = parse('<p>x</p>');
+		ast.body[0].children[0].value = 'a < b';
+		assert.throws(() => serialize(ast), /serialize\(\)/);
+	});
+
+	it('rejects a comment containing -->', () => {
+		const { ast } = parse('<!-- x -->');
+		ast.body[0].value = ' a --> b ';
+		assert.throws(() => serialize(ast), /parses differently at `body/);
+	});
+
+	it('needs the source for JavaScript in a cloned tree', () => {
+		const input = '<p>{a}</p>';
+		const ast = structuredClone(parse(input).ast);
+		assert.throws(() => serialize(ast), /needs the source text for JavaScript: pass \{ source \}/);
+		assert.equal(serialize(ast, { source: input }), input);
+	});
+
+	it('rejects an unknown node type', () => {
+		const { ast } = parse('<p />');
+		ast.body.push({ type: 'Unknown' });
+		assert.throws(() => serialize(ast), /cannot print a node of type "Unknown"/);
+	});
+});
+
+const FIXTURES_DIR = new URL(
+	'../../../../../crates/astro_codegen/tests/fixtures/',
+	import.meta.url,
+);
+const PROPERTY_INPUTS = [
+	FIXTURE,
+	...EXACT.map(([, input]) => input),
+	...readdirSync(FIXTURES_DIR)
+		// Its attribute name holds a backslash, which the AST JSON does not escape.
+		.filter((file) => file.endsWith('.astro') && file !== '_110_backtick_in_attribute_name.astro')
+		.map((file) => readFileSync(new URL(file, FIXTURES_DIR), 'utf8')),
+].filter((input) => !hasErrors(input));
+
+describe('serialize/properties', () => {
+	it(`holds for ${PROPERTY_INPUTS.length} inputs`, () => {
+		for (const input of PROPERTY_INPUTS) {
+			const { ast } = parse(input);
+			const output = serialize(ast);
+			assert.equal(hasErrors(output), false, `output does not parse:\n${output}`);
+			const reparsed = parse(output).ast;
+			assert.equal(withoutSpans(reparsed), withoutSpans(ast), `tree differs:\n${output}`);
+			assert.equal(serialize(reparsed), output, `not idempotent:\n${output}`);
+		}
+	});
+});
