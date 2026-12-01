@@ -113,10 +113,7 @@ impl<'a> Printer<'a> {
         match node_type(node) {
             "JSXElement" => self.element(node)?,
             "JSXFragment" => {
-                // Sibling tags inside an expression are wrapped in an implicit fragment whose
-                // opening fragment is zero-width; it has no `<>` in the source.
-                let implicit =
-                    opt_span(&node["openingFragment"]).is_some_and(|(start, end)| start == end);
+                let implicit = is_implicit_fragment(node);
                 if !implicit {
                     self.out.push_str("<>");
                 }
@@ -159,8 +156,16 @@ impl<'a> Printer<'a> {
             self.out.push(' ');
             self.attribute(attribute)?;
         }
-        let children = array(&node["children"]);
         let closing = &node["closingElement"];
+        // A self-closing `<script />` still has one empty `AstroScript` child.
+        let children = match array(&node["children"]) {
+            children
+                if closing.is_null() && children.iter().all(|c| node_type(c) == "AstroScript") =>
+            {
+                &[]
+            }
+            children => children,
+        };
         if children.is_empty() && closing.is_null() {
             if self.self_close {
                 self.out.push_str(" />");
@@ -273,7 +278,7 @@ impl<'a> Printer<'a> {
         collect_holes(subtree, &mut holes);
         let mut holes = holes
             .into_iter()
-            .map(|hole| span(hole).map(|s| (s, hole)))
+            .map(|hole| hole_span(hole).map(|s| (s, hole)))
             .collect::<Result<Vec<_>, _>>()?;
         holes.sort_by_key(|((start, _), _)| *start);
         let mut pos = start;
@@ -328,6 +333,26 @@ fn collect_holes<'a>(value: &'a Value, holes: &mut Vec<&'a Value>) {
             }
         }
         _ => {}
+    }
+}
+
+/// Sibling tags inside an expression are wrapped in a fragment with no `<>` in the source; its
+/// opening fragment is zero-width.
+fn is_implicit_fragment(node: &Value) -> bool {
+    node_type(node) == "JSXFragment"
+        && opt_span(&node["openingFragment"]).is_some_and(|(start, end)| start == end)
+}
+
+/// The source range a hole replaces. The span of an implicit fragment can reach past the closing
+/// `}` of its container, so the spans of its children are used instead.
+fn hole_span(hole: &Value) -> Result<(usize, usize), String> {
+    if !is_implicit_fragment(hole) {
+        return span(hole);
+    }
+    match array(&hole["children"]) {
+        [] => span(&hole["openingFragment"]),
+        [only] => span(only),
+        [first, .., last] => Ok((span(first)?.0, span(last)?.1)),
     }
 }
 
