@@ -90,6 +90,11 @@ const EXACT: [string, string][] = [
 	['deeply nested elements', `${'<div>'.repeat(300)}${'</div>'.repeat(300)}`],
 	['long call chain', `---\nconst p = a${'.then(f)'.repeat(300)};\n---\n`],
 	['long binary expression', `---\nconst s = ${'"a" + '.repeat(1000)}"a";\n---\n`],
+	['very long binary expression', `---\nconst s = ${'1 + '.repeat(25000)}1;\n---\n`],
+	['very long call chain', `<p>{a${'.b()'.repeat(12000)}}</p>`],
+	['no newline after the frontmatter', '---\nconst a = 1;\n---<p>{a}</p>'],
+	['frontmatter only', '---\nconst a = 1;\n---'],
+	['declarations that are not doctypes', '<![CDATA[x]]><!ELEMENT a>\n<!DOCTYPE html>'],
 ];
 
 describe('serialize/forms', () => {
@@ -106,11 +111,8 @@ describe('serialize/forms', () => {
 		);
 	});
 
-	it('adds a newline after the frontmatter', () => {
-		assert.equal(
-			roundTrip('---\nconst a = 1;\n---<p>{a}</p>'),
-			'---\nconst a = 1;\n---\n<p>{a}</p>',
-		);
+	it('normalises the quoting of unquoted values the parser reads differently', () => {
+		assert.equal(roundTrip('<a e=f=g href=/foo/ />'), '<a e="f=g" href="/foo/" />');
 	});
 
 	it('prints void elements without a slash when selfClose is false', () => {
@@ -189,6 +191,36 @@ describe('serialize/edits', () => {
 		assert.equal(serialize(last.ast), '{\n  <li>a</li>\n  <li>b</li>\n}');
 	});
 
+	it('moves a parsed element into an implicit fragment', () => {
+		const { ast } = parse('<i />{ok && <a /><b />}');
+		const element = ast.body.shift();
+		ast.body[0].expression.right.children.push(element);
+		assert.equal(serialize(ast), '{ok && <a /><b /><i />}');
+	});
+
+	it('removes the frontmatter when it is deleted or set to null', () => {
+		const input = '---\nconst a = 1;\n---\n<p>x</p>';
+		const deleted = parse(input).ast;
+		delete deleted.frontmatter;
+		assert.equal(serialize(deleted), '<p>x</p>');
+		const nulled = parse(input).ast;
+		nulled.frontmatter = null;
+		assert.equal(serialize(nulled), '<p>x</p>');
+	});
+
+	it('ignores properties the parser does not produce', () => {
+		const { ast } = parse('<p>{a}</p>');
+		ast.body[0].data = { visited: true };
+		ast.body[0].children[0].expression.data = { visited: true };
+		assert.equal(serialize(ast), '<p>{a}</p>');
+	});
+
+	it('prints a subtree used twice', () => {
+		const { ast } = parse('<p>{a}</p>');
+		ast.body.push(ast.body[0]);
+		assert.equal(serialize(ast), '<p>{a}</p><p>{a}</p>');
+	});
+
 	it('moves an expression container', () => {
 		const { ast } = parse('<div>{a}</div><p>{b}</p>');
 		const [div, p] = ast.body;
@@ -241,7 +273,7 @@ describe('serialize/failures', () => {
 		ast.body[0].children[0].expression.name = 'b';
 		assert.throws(
 			() => serialize(ast),
-			/parses differently at `body\[0\]\.children\[0\]\.expression\.name`/,
+			/parses differently at `body\[0\]\.children\[0\]\.expression\.name` \(AST: "b", output: "a"\)\. This happens when a JavaScript node was edited or created/,
 		);
 	});
 
@@ -275,7 +307,41 @@ describe('serialize/failures', () => {
 
 	it('rejects a node that is not the root', () => {
 		const { ast } = parse('<p>x</p>');
-		assert.throws(() => serialize(ast.body[0]), /expects the AstroRoot returned by parse\(\)/);
+		assert.throws(() => serialize(ast.body[0]), {
+			name: 'TypeError',
+			message: /expects the AstroRoot returned by parse\(\), not a "JSXElement" node/,
+		});
+	});
+
+	it('rejects undefined', () => {
+		// A mistyped property, such as `result.tree` for `result.ast`.
+		const missing = parse('<p>x</p>').ast.missing;
+		assert.throws(() => serialize(missing), {
+			name: 'TypeError',
+			message: /expects the AstroRoot returned by parse\(\), got undefined/,
+		});
+	});
+
+	it('rejects circular parent links', () => {
+		const { ast } = parse('<p>x</p>');
+		ast.body[0].parent = ast;
+		assert.throws(() => serialize(ast), {
+			name: 'TypeError',
+			message: /circular reference at `body\[0\]\.parent`/,
+		});
+	});
+
+	it('rejects the placeholder AST of a parse with errors', () => {
+		const input = '<ul><li>a<li>b</ul>';
+		const result = parse(input);
+		assert.ok(result.diagnostics.some((d) => d.severity === 'error'));
+		assert.throws(() => serialize(result.ast), /cannot print the AST of a parse with errors/);
+		// A clone has no diagnostics attached; the placeholder's zero-width span still shows it.
+		const clone = structuredClone(result.ast);
+		assert.throws(
+			() => serialize(clone, { source: input }),
+			/cannot print the AST of a parse with errors/,
+		);
 	});
 
 	it('rejects new markup in place of markup inside an expression', () => {
@@ -307,7 +373,8 @@ const FIXTURES_DIR = new URL(
 );
 const PROPERTY_INPUTS = [
 	FIXTURE,
-	...EXACT.map(([, input]) => input),
+	// The deep inputs are left out: `JSON.stringify` in `withoutSpans` would overflow on them.
+	...EXACT.filter(([name]) => !name.startsWith('very long')).map(([, input]) => input),
 	...readdirSync(FIXTURES_DIR)
 		// Its attribute name holds a backslash, which the AST JSON does not escape.
 		.filter((file) => file.endsWith('.astro') && file !== '_110_backtick_in_attribute_name.astro')
