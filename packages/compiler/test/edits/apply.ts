@@ -422,6 +422,41 @@ const title = 'Hi'
 				],
 				'---\nclass K {\n  x = 1\n  y = 2\n  z = 3\n}\n---\n',
 			],
+			// Type members and postfix types do not continue across a line break, as in TypeScript.
+			[
+				'adds a computed interface member on a new line',
+				'---\ninterface I {\n  x: Foo\n  z: number\n}\n---\n',
+				(ast) => [
+					insertAfter(
+						find(ast, (n) => n.type === 'TSPropertySignature'),
+						'\n  ["y"]: string',
+					),
+				],
+				'---\ninterface I {\n  x: Foo\n  ["y"]: string\n  z: number\n}\n---\n',
+			],
+			[
+				'adds a statement starting with `[` after a type alias',
+				'---\ntype T = Foo\nfoo()\n---\n',
+				(ast) => [insertAfter(ast.frontmatter.program.body[0], '\n["y"].map(f)')],
+				'---\ntype T = Foo\n["y"].map(f)\nfoo()\n---\n',
+			],
+			[
+				'fills an empty `else`',
+				'---\nif (a) b();\nfoo();\n---\n',
+				(ast) => [insertAfter(ast.frontmatter.program.body[0], ' else c();')],
+				'---\nif (a) b(); else c();\nfoo();\n---\n',
+			],
+			[
+				'fills an empty `return` argument',
+				'---\nfunction f() {\n  return\n}\n---\n',
+				(ast) => [
+					insertAfter(
+						find(ast, (n) => n.type === 'ReturnStatement'),
+						' x',
+					),
+				],
+				'---\nfunction f() {\n  return x\n}\n---\n',
+			],
 			[
 				'binds an insert at an edge by operator precedence',
 				'<p>{a + b}</p>',
