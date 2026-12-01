@@ -313,6 +313,29 @@ export declare const enum ScopedStyleStrategy {
   Attribute = 'attribute'
 }
 
+/**
+ * Print an AST from `parseAstroSync` back to Astro source.
+ *
+ * `ast` is the AST as a JSON string. `source` is the text the AST was parsed from: JavaScript
+ * (frontmatter, expressions, script content) is copied from it, so it is required when the AST
+ * holds any. Markup is printed from the AST, so elements, attributes, text and comments can be
+ * edited; JavaScript nodes can be kept, moved or removed, not edited or created.
+ *
+ * The output is parsed again and compared with `ast`; the call throws if they differ.
+ */
+export declare function serializeAstroSync(ast: string, source?: string | undefined | null, options?: SerializeOptions | undefined | null): string
+
+/** Options for `serializeAstroSync`. */
+export interface SerializeOptions {
+  /**
+   * Print elements that have no children and no closing tag as `<x />`. When `false`, every
+   * element gets a closing tag except HTML void elements such as `<br>`.
+   *
+   * @default true
+   */
+  selfClose?: boolean
+}
+
 /** Controls whether and how source maps are emitted. */
 export declare const enum SourcemapOption {
   /** Generate a source map in the `map` field of the result. */
