@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { parse } from '@astrojs/compiler-rs';
-import { applyEdits } from '@astrojs/compiler-rs/edits';
+import {
+	applyEdits,
+	type Edit,
+	insertAfter,
+	insertBefore,
+	removeNode,
+	replaceNode,
+} from '@astrojs/compiler-rs/edits';
 
 describe('applyEdits', () => {
 	it('edits at AST offsets and keeps everything else byte for byte', () => {
@@ -14,11 +21,10 @@ import Card   from "./Card.astro";
 `;
 		const { ast } = parse(source);
 		const card = ast.body.find((node: any) => node.openingElement?.name.name === 'Card');
-		const importEnd = ast.frontmatter.program.body[0].end;
 		const result = applyEdits(source, [
-			{ start: card.closingElement.name.start, end: card.closingElement.name.end, text: 'Panel' },
-			{ start: card.openingElement.name.start, end: card.openingElement.name.end, text: 'Panel' },
-			{ start: importEnd, end: importEnd, text: '\nconst a = 1;' },
+			replaceNode(card.closingElement.name, 'Panel'),
+			replaceNode(card.openingElement.name, 'Panel'),
+			insertAfter(ast.frontmatter.program.body[0], '\nconst a = 1;'),
 		]);
 		assert.equal(
 			result.code,
@@ -44,40 +50,35 @@ import Card   from "./Card.astro";
 		);
 	});
 
-	it('accepts edits that fix a source with parse errors', () => {
-		assert.equal(applyEdits('<p>a', [{ start: 4, end: 4, text: '</p>' }]).code, '<p>a</p>');
+	it('builds edits from spans', () => {
+		const span = { start: 3, end: 6 };
+		assert.equal(
+			applyEdits('<p>abc</p>', [insertBefore(span, '<b>'), insertAfter(span, '</b>')]).code,
+			'<p><b>abc</b></p>',
+		);
+		assert.equal(applyEdits('<p>abc</p>', [removeNode(span)]).code, '<p></p>');
 	});
 
-	it('throws if the result has parse errors', () => {
-		assert.throws(() => applyEdits('<p>a</p>\n<p>b</p>', [{ start: 13, end: 17, text: '' }]), {
-			name: 'Error',
-			message: /^applyEdits: the result has parse errors: .* \(2:5\)$/,
-		});
+	it('returns parse errors as diagnostics', () => {
+		const { diagnostics } = applyEdits('<p>a</p>', [{ start: 4, end: 8, text: '' }]);
+		assert.ok(diagnostics.some((diagnostic) => diagnostic.severity === 'error'));
 	});
 
-	it('throws a TypeError for malformed edits', () => {
-		const source = '<p>😀</p>';
-		const cases: [unknown, RegExp][] = [
-			[{}, /edits must be an array/],
-			[[null], /edit 0 is not an object/],
-			[[, { start: 0, end: 0, text: '' }], /edit 0 is not an object/],
-			[[{ start: -1, end: 0, text: '' }], /edit 0 has an invalid range -1-0/],
-			[[{ start: 2, end: 1, text: '' }], /edit 0 has an invalid range 2-1/],
-			[[{ start: 0, end: 10, text: '' }], /edit 0 has an invalid range 0-10/],
-			[[{ start: 0.5, end: 1, text: '' }], /edit 0 has an invalid range/],
-			[[{ start: 4, end: 4, text: '' }], /edit 0 splits a surrogate pair/],
-			[[{ start: 0, end: 0, text: 1 }], /edit 0 text is not a well-formed string/],
-			[[{ start: 0, end: 0, text: '\ud83d' }], /edit 0 text is not a well-formed string/],
+	it('throws a RangeError for out-of-bounds or overlapping edits', () => {
+		const cases: [Edit[], RegExp][] = [
+			[[{ start: -1, end: 0, text: '' }], /edit -1-0 is out of bounds/],
+			[[{ start: 2, end: 1, text: '' }], /edit 2-1 is out of bounds/],
+			[[{ start: 0, end: 11, text: '' }], /edit 0-11 is out of bounds/],
 			[
 				[
 					{ start: 0, end: 3, text: '' },
 					{ start: 1, end: 1, text: '' },
 				],
-				/edits 0 and 1 overlap/,
+				/edit 1-1 overlaps another edit/,
 			],
 		];
 		for (const [edits, message] of cases) {
-			assert.throws(() => applyEdits(source, edits as any), { name: 'TypeError', message });
+			assert.throws(() => applyEdits('<p>abc</p>', edits), { name: 'RangeError', message });
 		}
 	});
 });

@@ -41,19 +41,20 @@ console.log(JSON.stringify(result.ast, null, 2));
 
 ```js
 import { parse } from "@astrojs/compiler-rs";
-import { applyEdits } from "@astrojs/compiler-rs/edits";
+import { applyEdits, insertAfter, replaceNode } from "@astrojs/compiler-rs/edits";
 
 const { ast } = parse(source);
-const { openingElement, closingElement } = ast.body[0];
+const [lastImport] = ast.frontmatter.program.body.slice(-1);
+const card = ast.body.find((node) => node.openingElement?.name.name === "Card");
 
-// Rename `<Card>...</Card>` to `<Panel>...</Panel>`.
-const { code } = applyEdits(
-  source,
-  [openingElement.name, closingElement.name].map(({ start, end }) => ({ start, end, text: "Panel" })),
-);
+const { code } = applyEdits(source, [
+  insertAfter(lastImport, '\nimport Panel from "./Panel.astro";'),
+  replaceNode(card.openingElement.name, "Panel"),
+  replaceNode(card.closingElement.name, "Panel"),
+]);
 ```
 
-Edits may come in any order and may touch but not overlap. Insertions at the same offset keep their array order. The result is parsed and returned with its AST; `applyEdits` throws if it has parse errors. It does not check that code outside the edits is parsed the same way as before.
+`insertBefore`, `insertAfter`, `replaceNode` and `removeNode` build an edit from a node or any `{ start, end }`. Edits may come in any order and may touch but not overlap. Insertions at the same offset keep their array order. The result is returned with its `ast` and `diagnostics`, as from `parse`.
 
 ## Contributing
 
