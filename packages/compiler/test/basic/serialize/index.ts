@@ -165,6 +165,13 @@ describe('serialize/errors', () => {
 		);
 	});
 
+	it('rejects a node used twice', () => {
+		assert.throws(() => edit('<p>x</p>', (ast) => ast.body[0].children.push(ast.body[0])), {
+			name: 'TypeError',
+			message: 'serialize() found the same node twice in the AST',
+		});
+	});
+
 	it('rejects anything but the root', () => {
 		const { ast } = parse('<p>x</p>');
 		for (const value of [ast.body[0], [], undefined]) {

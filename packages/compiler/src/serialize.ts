@@ -79,7 +79,11 @@ function print(ast: Node, source: string): string {
 		'}',
 	];
 
+	const printed = new Set<Node>();
 	const markup = (node: Node): Task[] => {
+		// Also catches a node inside itself, which would otherwise never finish printing.
+		if (printed.has(node)) throw new TypeError('serialize() found the same node twice in the AST');
+		printed.add(node);
 		switch (node.type) {
 			case 'JSXElement':
 				return element(node);
