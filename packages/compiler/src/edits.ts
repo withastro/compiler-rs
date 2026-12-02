@@ -2,56 +2,19 @@ import { parseAstroSync } from '@astrojs/compiler-binding';
 import { mapParseResult } from './shared.js';
 import type { ParseResult } from './types.js';
 
-/** A range of source text, in the offsets `parse()` reports. Every AST node is a `Span`. */
-export interface Span {
+/** Replaces `source.slice(start, end)` with `text`. */
+export interface Edit {
 	start: number;
 	end: number;
-}
-
-/** Replaces the source text in `start`..`end` with `text`. */
-export interface Edit extends Span {
 	text: string;
 }
 
-/** The edited source, with its AST and diagnostics as `parse(code)` returns them. */
-export interface EditResult extends ParseResult {
-	/** The edited source. */
-	code: string;
-}
-
-/** Inserts `text` directly before `target`, which may be any span, not only a node. */
-export function insertBefore(target: Span, text: string): Edit {
-	return { start: target.start, end: target.start, text };
-}
-
-/** Inserts `text` directly after `target`, which may be any span, not only a node. */
-export function insertAfter(target: Span, text: string): Edit {
-	return { start: target.end, end: target.end, text };
-}
-
-/** Replaces the source text of `target`, which may be any span, not only a node, with `text`. */
-export function replaceNode(target: Span, text: string): Edit {
-	return { start: target.start, end: target.end, text };
-}
-
-/** Removes the source text of `target`, which may be any span, not only a node. */
-export function removeNode(target: Span): Edit {
-	return { start: target.start, end: target.end, text: '' };
-}
-
 /**
- * Applies `edits` to `source` and returns the edited source with its AST. Every character outside
- * the edited ranges is kept as it was.
+ * Applies `edits` to `source`, keeping everything outside them as is, and parses the result.
  *
- * All offsets refer to `source` (UTF-16 code units, as `parse()` reports them), whatever the order
- * of `edits`. Offset 0 is before a byte order mark, if the source has one. Edits must not overlap;
- * edits that touch are allowed. Several insertions at one offset are applied in array order, and an
- * insertion at the start of a replaced range lands before the replacement.
- *
- * The result must parse without errors. `applyEdits` does not check that code outside the edits is
- * still parsed the same way: an edit whose text parses cleanly can still change its neighbours (an
- * inserted `if (x)` takes in the next statement, `b` with ` * c` appended binds by operator
- * precedence). Callers that need that guarantee must check the returned `ast`.
+ * Offsets refer to the original `source` in UTF-16 code units, as `parse()` reports them, in any
+ * order. Edits may touch but not overlap. Insertions at the same offset keep their array order.
+ * Code outside the edits is not checked to parse the same way as before.
  *
  * @throws {TypeError} if an edit is malformed or overlaps another.
  * @throws {Error} if the result has parse errors.

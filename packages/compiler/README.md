@@ -42,7 +42,7 @@ Edits use the `start`/`end` offsets of AST nodes from `parse`.
 
 ```js
 import { parse } from "@astrojs/compiler-rs";
-import { applyEdits, insertAfter, replaceNode } from "@astrojs/compiler-rs/edits";
+import { applyEdits } from "@astrojs/compiler-rs/edits";
 
 const { ast } = parse(source);
 const imports = ast.frontmatter.program.body.filter((node) => node.type === "ImportDeclaration");
@@ -51,14 +51,13 @@ const card = ast.body.find(
 );
 
 const { code } = applyEdits(source, [
-  insertAfter(imports.at(-1), '\nimport Panel from "./Panel.astro";'),
-  replaceNode(card.openingElement.name, "Panel"),
-  replaceNode(card.closingElement.name, "Panel"),
+  { start: imports.at(-1).end, end: imports.at(-1).end, text: '\nimport Panel from "./Panel.astro";' },
+  { ...card.openingElement.name, text: "Panel" },
+  { ...card.closingElement.name, text: "Panel" },
 ]);
 ```
 
-An edit is `{ start, end, text }`; `insertBefore`, `insertAfter`, `replaceNode` and `removeNode` build one from a node or
-from any `{ start, end }`. All offsets refer to the original source, in UTF-16 code units, in any order; offset 0 is
+An edit is `{ start, end, text }`. All offsets refer to the original source, in UTF-16 code units, in any order; offset 0 is
 before a byte order mark. Edits must not overlap, but may touch. Several insertions at one offset are applied in array
 order, and an insertion at the start of a replaced range lands before the replacement. Invalid arguments (a bad range,
 text that is not a string, overlapping edits) throw a `TypeError`.
