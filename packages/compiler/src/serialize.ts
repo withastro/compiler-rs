@@ -1,83 +1,21 @@
-// Printing an `AstroRoot` tree, as returned by `parse()`, back to `.astro` source.
-//
-// Markup (elements, fragments, attributes, text, comments, doctype) is printed from the tree.
-// JavaScript (frontmatter, expressions, spread attributes, `<script>` content) is copied from the
-// original source by span, because the tree cannot be printed back to JavaScript. Elements and
-// fragments nested inside a JavaScript region are printed from the tree again.
-//
-// Every walk here uses an explicit stack: JavaScript trees can nest tens of thousands of levels
-// deep (a long `a + b + …` or `.then().then()…`), far beyond the call stack.
-
 import { parseAstroSync } from '@astrojs/compiler-binding';
-
-/** Options for {@link serialize}. */
-export interface SerializeOptions {
-	/**
-	 * Print elements that have no children and no closing tag as `<x />`. When `false`, every
-	 * element gets a closing tag, except HTML void elements such as `<br>`.
-	 *
-	 * @default true
-	 */
-	selfClose?: boolean;
-}
 
 type Node = Record<string, any>;
 
-/** HTML void elements: printed as `<br>` rather than `<br></br>` when `selfClose` is off. */
-const VOID_ELEMENTS = new Set([
-	'area',
-	'base',
-	'br',
-	'col',
-	'embed',
-	'hr',
-	'img',
-	'input',
-	'link',
-	'meta',
-	'param',
-	'source',
-	'track',
-	'wbr',
-]);
-
 /**
- * Print an AST returned by `parse()` back to `.astro` source.
+ * Print an AST returned by `parse(source)` back to `.astro` source.
  *
- * Markup is printed from the AST, so elements, components, attributes, text, comments and the
- * doctype can be edited, added, moved or removed. JavaScript (the frontmatter, `{expressions}`,
- * spread attributes and `<script>` content) is copied from the source text instead: JavaScript
- * nodes can be kept, moved or removed, but not edited or created. Markup inside an expression can
- * be edited in place, and children can be added to or removed from it, but it cannot be replaced
- * by a new node.
+ * Markup (elements, attributes, text, comments, doctypes) is printed from the AST, so it can be
+ * edited, added, moved or removed. JavaScript (frontmatter, expressions, spread attributes and
+ * `<script>` content) is copied from `source` by span, so JavaScript nodes can be moved or
+ * removed, but not edited or created. An unchanged AST prints back to `source`, except that
+ * whitespace inside tags is normalised, self-closing tags end in ` />`, doctypes print as
+ * `<!DOCTYPE value>`, and unquoted attribute values that would read differently get quotes.
  *
- * An unchanged AST prints back to its source, except for the formatting inside tags:
- * - whitespace between the tag name and attributes becomes one space, and whitespace around `=`
- *   and before `>` (also in closing tags) is dropped;
- * - self-closing tags end in ` />`, and void elements such as `<br>` print as `<br />`;
- * - a doctype prints as `<!DOCTYPE value>`;
- * - an unquoted attribute value that contains `=`, a quote or a backtick, or ends in `/`, gets
- *   quotes (`e=f=g` prints as `e="f=g"`, `href=/foo/` as `href="/foo/"`).
- *
- * Properties the parser does not produce (a walker's `data`, say) are ignored.
- *
- * @throws A `TypeError` if `ast` is not the root returned by `parse()` or holds a cycle, such as
- * `parent` links. An `Error` if `ast` comes from a parse with errors (`parse()` then returns a
- * placeholder tree); if the output would not parse back to the same AST, for example because a
- * JavaScript node was edited or a text node contains `<` or `{`.
- *
- * @example
- * ```js
- * import { parse } from '@astrojs/compiler-rs';
- * import { serialize } from '@astrojs/compiler-rs/utils';
- *
- * const source = '<h1 class="title">Hello {name}!</h1>';
- * const { ast } = parse(source);
- * ast.body[0].openingElement.name.name = 'h2';
- * serialize(ast, source); // '<h2 class="title">Hello {name}!</h2>'
- * ```
+ * @throws If the output does not parse back to the same AST, or if `ast` is the placeholder
+ * `parse()` returns for source with errors.
  */
-export function serialize(ast: Node, source: string, options: SerializeOptions = {}): string {
+export function serialize(ast: Node, source: string): string {
 	if (ast?.type !== 'AstroRoot') {
 		throw new TypeError('serialize() expects the AstroRoot returned by parse()');
 	}
@@ -86,9 +24,7 @@ export function serialize(ast: Node, source: string, options: SerializeOptions =
 			'serialize() cannot print the placeholder AST that parse() returns for source with errors',
 		);
 	}
-	assertAcyclic(ast);
-	const output = new Printer(source, options.selfClose ?? true).root(ast);
-
+	const output = print(ast, source);
 	const reparsed = parseAstroSync(output);
 	const error = reparsed.diagnostics.find((d) => d.severity === 'error');
 	if (error) {
@@ -97,10 +33,10 @@ export function serialize(ast: Node, source: string, options: SerializeOptions =
 			`serialize() printed source that does not parse: ${error.text}${at ? ` at ${at.line}:${at.column} of the output` : ''}. Text and comments cannot contain markup or JavaScript syntax such as "<", "{" or "-->".`,
 		);
 	}
-	const difference = firstDifference(ast, JSON.parse(reparsed.ast));
+	const difference = findDifference(ast, JSON.parse(reparsed.ast));
 	if (difference) {
 		throw new Error(
-			`serialize() cannot print this AST faithfully: the output parses differently at \`${difference.path}\` (AST: ${describe(difference.input)}, output: ${describe(difference.output)}). This happens when a JavaScript node was edited or created, since JavaScript is copied from the source text, or when printed markup reads differently, such as text containing "<" or "{".`,
+			`serialize() output parses differently at \`${path(difference)}\` (AST: ${describe(difference.a)}, output: ${describe(difference.b)}). JavaScript is copied from the source, so JavaScript nodes cannot be edited or created.`,
 		);
 	}
 	return output;
@@ -117,489 +53,255 @@ function isPlaceholder(ast: Node): boolean {
 	);
 }
 
-/** Throws a TypeError naming the path of the first cycle, such as a `parent` link. */
-function assertAcyclic(ast: Node): void {
-	const done = new WeakSet<object>();
-	const onPath = new WeakSet<object>();
-	const frames: { value: object; keys: string[]; i: number; segment: string }[] = [];
-	const enter = (value: unknown, segment: string) => {
-		if (value === null || typeof value !== 'object' || done.has(value)) return;
-		if (onPath.has(value)) {
-			const path = (frames.map((f) => f.segment).join('') + segment).replace(/^\./, '');
-			throw new TypeError(
-				`serialize() found a circular reference at \`${path}\`: remove parent links or other cycles from the AST first`,
-			);
-		}
-		onPath.add(value);
-		frames.push({ value, keys: Object.keys(value), i: 0, segment });
-	};
-	enter(ast, '');
-	while (frames.length > 0) {
-		const frame = frames[frames.length - 1];
-		if (frame.i < frame.keys.length) {
-			const key = frame.keys[frame.i++];
-			const segment = Array.isArray(frame.value) ? `[${key}]` : `.${key}`;
-			enter((frame.value as Node)[key], segment);
-		} else {
-			frames.pop();
-			onPath.delete(frame.value);
-			done.add(frame.value);
-		}
-	}
-}
-
-function describe(value: unknown): string {
-	if (Array.isArray(value)) return `${value.length} ${value.length === 1 ? 'item' : 'items'}`;
-	if (isObject(value)) return typeof value.type === 'string' ? `${value.type} node` : 'object';
-	const text = JSON.stringify(value) ?? String(value);
-	return text.length > 60 ? `${text.slice(0, 57)}...` : text;
-}
-
 // #region Printer
 
-/** A markup node to print, or JavaScript to copy from the source with markup holes printed. */
-type Task = string | { node: Node } | { js: [start: number, end: number]; subtree: unknown };
+/** Text to print, a markup node to print, or a JavaScript region to copy. */
+type Task = string | Node | Region;
+type Region = [start: number, end: number, subtree: unknown];
 
-class Printer {
-	private out = '';
-	private stack: Task[] = [];
-
-	constructor(
-		private readonly source: string,
-		private readonly selfClose: boolean,
-	) {}
-
-	root(ast: Node): string {
-		const tasks: Task[] = [];
-		const frontmatter = ast.frontmatter;
-		const fm = optSpan(frontmatter);
-		if (fm && fm[1] > fm[0]) {
-			tasks.push({ js: fm, subtree: frontmatter.program });
-			// The parser skips one newline after the closing fence, so copy it, if any, from the source.
-			const newline = /^\r?\n/.exec(this.source.slice(fm[1], fm[1] + 2));
-			if (newline) tasks.push(newline[0]);
-		}
-		for (const node of array(ast.body)) tasks.push({ node });
-		this.run(tasks);
-		return this.out;
-	}
-
-	/** Runs `tasks` in order, along with every task they expand to. */
-	private run(tasks: Task[]): void {
-		this.schedule(tasks);
-		let task: Task | undefined;
-		while ((task = this.stack.pop()) !== undefined) {
-			if (typeof task === 'string') this.out += task;
-			else if ('node' in task) this.schedule(this.node(task.node));
-			else this.schedule(this.js(task.js[0], task.js[1], task.subtree));
-		}
-	}
-
-	private schedule(tasks: Task[]): void {
-		for (let i = tasks.length - 1; i >= 0; i--) this.stack.push(tasks[i]);
-	}
-
-	// #region Markup
-
-	private node(node: Node): Task[] {
-		switch (node?.type) {
-			case 'JSXElement':
-				return this.element(node);
-			case 'JSXFragment': {
-				const children = array(node.children).map((child): Task => ({ node: child }));
-				return isImplicitFragment(node) ? children : ['<>', ...children, '</>'];
-			}
-			case 'JSXText':
-				return [strField(node, 'value')];
-			case 'AstroComment':
-				return ['<!--', strField(node, 'value'), '-->'];
-			case 'AstroDoctype':
-				return [this.declaration(node)];
-			case 'JSXExpressionContainer':
-			case 'JSXSpreadChild':
-				return this.braced(node, node.expression);
-			default:
-				throw new Error(`serialize() cannot print a node of type "${node?.type}"`);
-		}
-	}
-
-	/**
-	 * The parser reads every `<!...>` as a doctype. A doctype prints as `<!DOCTYPE value>`; any
-	 * other declaration (`<![CDATA[x]]>`, `<!ELEMENT a>`) is copied from the source by span.
-	 */
-	private declaration(node: Node): string {
-		const value = strField(node, 'value');
-		const nodeSpan = optSpan(node);
-		if (nodeSpan && nodeSpan[1] <= this.source.length) {
-			const text = this.source.slice(nodeSpan[0], nodeSpan[1]);
-			if (text.startsWith('<!') && !/^<!doctype/i.test(text)) return text;
-		}
-		return `<!DOCTYPE ${value}>`;
-	}
-
-	private element(node: Node): Task[] {
-		const opening = node.openingElement;
-		const name = tagName(opening?.name);
-		const tasks: Task[] = [`<${name}`];
-		for (const attribute of array(opening.attributes)) {
-			tasks.push(' ', ...this.attribute(attribute));
-		}
-		const closing = node.closingElement;
-		let children = array(node.children);
-		// A self-closing `<script />` still has one empty `AstroScript` child.
-		if (closing == null && children.every((c) => c?.type === 'AstroScript')) children = [];
-		if (children.length === 0 && closing == null) {
-			if (this.selfClose) return [...tasks, ' />'];
-			if (VOID_ELEMENTS.has(name)) return [...tasks, '>'];
-		}
-		tasks.push('>');
-		for (const child of children) {
-			if (child?.type === 'AstroScript') {
-				tasks.push({ js: [span(opening)[1], span(closing)[0]], subtree: child.program });
-			} else {
-				tasks.push({ node: child });
-			}
-		}
-		tasks.push(`</${name}>`);
-		return tasks;
-	}
-
-	private attribute(attribute: Node): Task[] {
-		switch (attribute?.type) {
-			case 'JSXSpreadAttribute':
-				return this.braced(attribute, attribute.argument);
-			case 'JSXAttribute':
-				break;
-			default:
-				throw new Error(`serialize() cannot print an attribute of type "${attribute?.type}"`);
-		}
-		const value = attribute.value;
-		const isContainer = value?.type === 'JSXExpressionContainer';
-		// `{name}` shorthand: the container starts where the attribute does.
-		const attributeSpan = optSpan(attribute);
-		const valueSpan = optSpan(value);
-		if (isContainer && attributeSpan && valueSpan && valueSpan[0] === attributeSpan[0]) {
-			return this.braced(value, value.expression);
-		}
-		const name = tagName(attribute.name);
-		if (value == null) return [name];
-		if (value.type === 'Literal') return [name, '=', this.literal(value)];
-		if (isContainer) {
-			// ``name=`...` ``: the container has no braces, so it shares its expression's span.
-			const expressionSpan = optSpan(value.expression);
-			if (valueSpan && expressionSpan && sameSpan(valueSpan, expressionSpan)) {
-				return [name, '=', { js: span(value), subtree: value.expression }];
-			}
-			return [name, '=', ...this.braced(value, value.expression)];
-		}
-		if (value.type === 'JSXElement' || value.type === 'JSXFragment') {
-			return [name, '=', { node: value }];
-		}
-		throw new Error(`serialize() cannot print an attribute value of type "${value.type}"`);
-	}
-
-	/**
-	 * Keeps the authored quoting while `value` allows it: the quote character of `raw`, or none
-	 * when `raw` is `null` (an unquoted value). A literal without `raw` gets double quotes.
-	 */
-	private literal(literal: Node): string {
-		const value = strField(literal, 'value');
-		const raw = literal.raw;
-		const bare = value !== '' && !value.endsWith('/') && !/[\s"'`=<>{}]/.test(value);
-		if (bare && raw === null) return value;
-		let quote = typeof raw === 'string' && raw.startsWith("'") ? "'" : '"';
-		if (value.includes(quote)) {
-			quote = quote === '"' ? "'" : '"';
-			if (value.includes(quote)) {
-				throw new Error(`serialize() cannot print an attribute value that contains both " and '`);
-			}
-		}
-		return quote + value + quote;
-	}
-
-	// #endregion
-
-	// #region JavaScript regions
-
-	/** `{` + the inside of `container` (from its source) + `}`. */
-	private braced(container: Node, expression: unknown): Task[] {
-		const [start, end] = span(container);
-		if (end < start + 2) {
-			throw new Error(`serialize() found an invalid span ${start}..${end}`);
-		}
-		return ['{', { js: [start + 1, end - 1], subtree: expression }, '}'];
-	}
-
-	/**
-	 * Copies `start..end` from the source, printing the outermost elements and fragments found in
-	 * `subtree` from the tree in place of their source text.
-	 */
-	private js(start: number, end: number, subtree: unknown): Task[] {
-		const holes = collectHoles(subtree)
-			.map((hole) => ({ hole, span: this.holeSpan(hole, start, end) }))
-			.sort((a, b) => a.span[0] - b.span[0] || b.span[1] - a.span[1]);
+function print(ast: Node, source: string): string {
+	// Copies `start..end` from the source, printing the markup in `subtree` from the AST.
+	const js = ([start, end, subtree]: Region): Task[] => {
 		const tasks: Task[] = [];
 		let pos = start;
-		for (const { hole, span } of holes) {
-			const [holeStart, holeEnd] = span;
-			// Markup reached through properties the parser does not produce (a walker's `data`,
-			// say) lies outside the region, or inside a hole already printed.
-			if (holeStart < pos || holeStart > holeEnd || holeEnd > end) continue;
-			tasks.push(this.slice(pos, holeStart), { node: hole });
+		for (const [hole, holeStart, holeEnd] of holes(subtree, start, end, source)) {
+			if (holeStart < pos) continue; // Nested in a hole already printed.
+			tasks.push(source.slice(pos, holeStart), hole);
 			pos = holeEnd;
 		}
-		tasks.push(this.slice(pos, end));
+		tasks.push(source.slice(pos, end));
 		return tasks;
-	}
+	};
 
-	/**
-	 * The source range a hole in the JavaScript region `start..end` replaces.
-	 *
-	 * An implicit fragment's span can take in whitespace around its children, up to the closing
-	 * `}`, so it is clamped to the region and trimmed. Its children are printed from the tree, so
-	 * they can be added, moved in from elsewhere or removed.
-	 */
-	private holeSpan(hole: Node, start: number, end: number): [number, number] {
-		const holeSpan = optSpan(hole);
-		if (!holeSpan) {
-			throw new Error(
-				`serialize() needs source spans on a ${hole.type} node inside {...}: markup there can be edited in place, but not replaced by a new node`,
-			);
+	const braced = (container: Node, expression: unknown): Task[] => [
+		'{',
+		[container.start + 1, container.end - 1, expression],
+		'}',
+	];
+
+	const markup = (node: Node): Task[] => {
+		switch (node.type) {
+			case 'JSXElement':
+				return element(node);
+			case 'JSXFragment':
+				return isImplicitFragment(node) ? node.children : ['<>', ...node.children, '</>'];
+			case 'JSXText':
+				return [str(node, 'value')];
+			case 'AstroComment':
+				return [`<!--${str(node, 'value')}-->`];
+			case 'AstroDoctype': {
+				// The parser reads any `<!...>` as a doctype: copy the others (`<![CDATA[x]]>`).
+				const text = node.end > node.start ? source.slice(node.start, node.end) : '';
+				return [text && !/^<!doctype/i.test(text) ? text : `<!DOCTYPE ${str(node, 'value')}>`];
+			}
+			case 'AstroScript':
+				return [[node.program.start, node.program.end, node.program]];
+			case 'JSXExpressionContainer':
+			case 'JSXSpreadChild':
+				return braced(node, node.expression);
+			default:
+				throw new Error(`serialize() cannot print a node of type "${node.type}"`);
 		}
-		if (!isImplicitFragment(hole)) return holeSpan;
-		let holeStart = holeSpan[0];
-		let holeEnd = Math.min(holeSpan[1], end);
-		const text = this.source.slice(holeStart, holeEnd);
-		holeStart += text.length - text.trimStart().length;
-		holeEnd -= text.length - text.trimEnd().length;
-		return [holeStart, holeEnd];
-	}
+	};
 
-	private slice(start: number, end: number): string {
-		if (start > end || end > this.source.length) {
-			throw new Error(`serialize() found a span ${start}..${end} outside the source`);
+	const element = (node: Node): Task[] => {
+		const opening = node.openingElement;
+		const name = jsxName(opening.name);
+		const tasks: Task[] = [`<${name}`];
+		for (const attr of opening.attributes) tasks.push(' ', ...attribute(attr));
+		if (opening.selfClosing) return [...tasks, ' />'];
+		return [...tasks, '>', ...node.children, `</${name}>`];
+	};
+
+	const attribute = (attr: Node): Task[] => {
+		if (attr.type === 'JSXSpreadAttribute') return braced(attr, attr.argument);
+		const { value } = attr;
+		const isContainer = value?.type === 'JSXExpressionContainer';
+		// `{name}` shorthand: the container starts where the attribute does.
+		if (isContainer && value.start === attr.start) return braced(value, value.expression);
+		const name = jsxName(attr.name);
+		if (value == null) return [name];
+		if (value.type === 'Literal') return [`${name}=${literal(value)}`];
+		if (!isContainer) return [`${name}=`, value];
+		// ``name=`...` ``: the container has no braces and shares its expression's span.
+		if (value.start === value.expression.start) {
+			return [`${name}=`, [value.start, value.end, value.expression]];
 		}
-		return this.source.slice(start, end);
-	}
+		return [`${name}=`, ...braced(value, value.expression)];
+	};
 
-	// #endregion
+	const tasks: Task[] = [];
+	const { frontmatter } = ast;
+	if (frontmatter && frontmatter.end > frontmatter.start) {
+		tasks.push([frontmatter.start, frontmatter.end, frontmatter.program]);
+		// The parser skips one newline after the closing fence.
+		tasks.push(/^\r?\n/.exec(source.slice(frontmatter.end, frontmatter.end + 2))?.[0] ?? '');
+	}
+	// An explicit stack: markup nested in JavaScript can be deeper than the call stack allows.
+	const stack = [...tasks, ...ast.body].reverse();
+	let out = '';
+	let task: Task | undefined;
+	while ((task = stack.pop()) !== undefined) {
+		if (typeof task === 'string') {
+			out += task;
+			continue;
+		}
+		const next = Array.isArray(task) ? js(task as Region) : markup(task);
+		for (let i = next.length - 1; i >= 0; i--) stack.push(next[i]);
+	}
+	return out;
 }
 
-/** The outermost elements and fragments in `subtree`. */
-function collectHoles(subtree: unknown): Node[] {
-	const holes: Node[] = [];
-	const stack = [subtree];
-	while (stack.length > 0) {
-		const value = stack.pop();
-		if (value === null || typeof value !== 'object') continue;
-		const type = (value as Node).type;
-		if (type === 'JSXElement' || type === 'JSXFragment') holes.push(value as Node);
-		else for (const item of Object.values(value)) stack.push(item);
+/** Keeps the authored quotes, or none, unless `value` needs others. */
+function literal(node: Node): string {
+	const value = str(node, 'value');
+	const { raw } = node;
+	if (raw === null && value !== '' && !value.endsWith('/') && !/[\s"'`=<>{}]/.test(value)) {
+		return value;
 	}
-	return holes;
+	let quote = raw?.startsWith("'") ? "'" : '"';
+	if (value.includes(quote)) quote = quote === '"' ? "'" : '"';
+	return quote + value + quote;
+}
+
+function jsxName(name: Node): string {
+	switch (name.type) {
+		case 'JSXIdentifier':
+			return str(name, 'name');
+		case 'JSXNamespacedName':
+			return `${jsxName(name.namespace)}:${jsxName(name.name)}`;
+		case 'JSXMemberExpression':
+			return `${jsxName(name.object)}.${jsxName(name.property)}`;
+		default:
+			throw new Error(`serialize() cannot print a name of type "${name.type}"`);
+	}
+}
+
+/** A string field: the comparison skips missing ones, so they must not print as "undefined". */
+function str(node: Node, key: string): string {
+	if (typeof node[key] !== 'string') {
+		throw new TypeError(`serialize() expects a string \`${key}\` on a ${node.type} node`);
+	}
+	return node[key];
 }
 
 /**
- * Sibling tags inside an expression are wrapped in a fragment with no `<>` in the source; its
- * opening fragment is zero-width.
+ * The outermost elements and fragments in the JavaScript `subtree` at `start..end`, with the
+ * source range each replaces, in source order. Markup outside that range, reached through
+ * properties the parser does not produce (a walker's `data`, `parent` links), is skipped.
  */
-function isImplicitFragment(node: Node): boolean {
-	const opening = optSpan(node.openingFragment);
-	return node.type === 'JSXFragment' && opening !== undefined && opening[0] === opening[1];
-}
-
-function tagName(root: Node): string {
-	// Member expressions nest to the left (`a.b.c` is `(a.b).c`), so walk without recursion.
-	const parts: string[] = [];
-	const stack: (Node | string)[] = [root];
+function holes(
+	subtree: unknown,
+	start: number,
+	end: number,
+	source: string,
+): [Node, number, number][] {
+	const found: [Node, number, number][] = [];
+	const seen = new Set<unknown>();
+	// An explicit stack: JavaScript can nest far deeper than the call stack allows.
+	const stack = [subtree];
 	while (stack.length > 0) {
-		const name = stack.pop() as Node | string;
-		if (typeof name === 'string') parts.push(name);
-		else if (name?.type === 'JSXIdentifier') parts.push(strField(name, 'name'));
-		else if (name?.type === 'JSXNamespacedName') stack.push(name.name, ':', name.namespace);
-		else if (name?.type === 'JSXMemberExpression') stack.push(name.property, '.', name.object);
-		else throw new Error(`serialize() cannot print a name of type "${name?.type}"`);
+		const value = stack.pop();
+		if (value === null || typeof value !== 'object' || seen.has(value)) continue;
+		seen.add(value);
+		const node = value as Node;
+		if (node.type !== 'JSXElement' && node.type !== 'JSXFragment') {
+			for (const child of Object.values(node)) stack.push(child);
+			continue;
+		}
+		let holeStart: number = node.start;
+		let holeEnd: number = node.end;
+		if (isImplicitFragment(node)) {
+			// Its span can take in the whitespace around its children, up to the closing `}`.
+			holeEnd = Math.min(holeEnd, end);
+			const text = source.slice(holeStart, holeEnd);
+			holeStart += text.length - text.trimStart().length;
+			holeEnd -= text.length - text.trimEnd().length;
+		}
+		if (start <= holeStart && holeStart <= holeEnd && holeEnd <= end) {
+			found.push([node, holeStart, holeEnd]);
+		}
 	}
-	return parts.join('');
+	return found.sort((a, b) => a[1] - b[1] || b[2] - a[2]);
 }
 
-function array(value: unknown): any[] {
-	return Array.isArray(value) ? value : [];
-}
-
-function strField(node: Node, key: string): string {
-	const value = node[key];
-	if (typeof value !== 'string') {
-		throw new Error(`serialize() expected a string "${key}" on a ${node.type} node`);
-	}
-	return value;
-}
-
-function optSpan(node: unknown): [number, number] | undefined {
-	if (node === null || typeof node !== 'object') return undefined;
-	const { start, end } = node as Node;
-	return Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end >= 0
-		? [start, end]
-		: undefined;
-}
-
-function span(node: Node): [number, number] {
-	const result = optSpan(node);
-	if (!result) {
-		throw new Error(
-			`serialize() needs source spans on a ${node?.type} node: JavaScript nodes cannot be created`,
-		);
-	}
-	return result;
-}
-
-function sameSpan(a: [number, number], b: [number, number]): boolean {
-	return a[0] === b[0] && a[1] === b[1];
+/** Sibling tags in an expression are wrapped in a fragment with a zero-width `<>`. */
+function isImplicitFragment(node: Node): boolean {
+	return node.type === 'JSXFragment' && node.openingFragment.start === node.openingFragment.end;
 }
 
 // #endregion
 
 // #region Comparison
 
-const IGNORED_KEYS = new Set(['start', 'end', 'selfClosing', 'closingElement']);
+type Pair = { a: any; b: any; key: string; up?: Pair };
 
-type Item = { node: unknown } | { text: string };
-
-type Frame =
-	| {
-			kind: 'object';
-			a: Node;
-			b: Node;
-			keys: string[];
-			i: number;
-			rawIgnored: boolean;
-			root: boolean;
-			segment: string;
-	  }
-	| { kind: 'array'; a: Item[]; b: Item[]; i: number; segment: string };
+/** Decided by the printer: a closing tag always repeats the opening name. */
+const IGNORED_KEYS = new Set(['start', 'end', 'closingElement']);
 
 /**
- * Compare an input tree with the tree parsed from the printed output.
- *
- * Only keys present in both trees are compared, so hand-built nodes can omit fields and nodes can
- * carry extra properties. Spans, the root
- * `comments`, `selfClosing`/`closingElement` and the `raw` of text and attribute values (all
- * decided by the printer) are ignored. Adjacent text nodes are compared joined, since they parse
- * back as one. Returns the path of the first difference.
+ * Compares the keys of `input` that `output` also has (so hand-built nodes can omit fields, and
+ * nodes can carry extra properties), ignoring spans and the quoting of text and attribute values.
+ * Adjacent text nodes are compared joined, as they parse back as one.
  */
-function firstDifference(
-	input: Node,
-	reparsed: Node,
-): { path: string; input: unknown; output: unknown } | undefined {
-	const frames: Frame[] = [];
-	const found = (segment: string, a: unknown, b: unknown) => ({
-		path: (frames.map((f) => f.segment).join('') + segment).replace(/^\./, ''),
-		input: a,
-		output: b,
-	});
-
-	// Opens a frame for two containers, or compares two leaves. Returns false on a difference.
-	const enter = (a: unknown, b: unknown, rawIgnored: boolean, root: boolean, segment: string) => {
-		if (isObject(a) && isObject(b)) {
-			frames.push({
-				kind: 'object',
-				a,
-				b,
-				keys: Object.keys(a),
-				i: 0,
-				rawIgnored: rawIgnored || a.type === 'JSXText',
-				root,
-				segment,
-			});
-			return true;
-		}
+function findDifference(input: Node, output: Node): Pair | undefined {
+	// An explicit stack: JavaScript can nest far deeper than the call stack allows.
+	const stack: Pair[] = [{ a: input, b: output, key: '' }];
+	let pair: Pair | undefined;
+	while ((pair = stack.pop())) {
+		const { a, b } = pair;
 		if (Array.isArray(a) && Array.isArray(b)) {
-			const joinedA = joinText(a);
-			const joinedB = joinText(b);
-			if (joinedA.length !== joinedB.length) return false;
-			frames.push({ kind: 'array', a: joinedA, b: joinedB, i: 0, segment });
-			return true;
-		}
-		return sameLeaf(a, b);
-	};
-
-	if (!enter(input, reparsed, false, true, '')) return found('', input, reparsed);
-	while (frames.length > 0) {
-		const frame = frames[frames.length - 1];
-		if (frame.kind === 'object') {
-			if (frame.i >= frame.keys.length) {
-				frames.pop();
-				continue;
+			const [x, y] = [joinText(a), joinText(b)];
+			if (x.length !== y.length) return pair;
+			x.forEach((item, i) => stack.push({ a: item, b: y[i], key: `[${i}]`, up: pair }));
+		} else if (isObject(a) && isObject(b)) {
+			for (const key of Object.keys(a)) {
+				if (a[key] === undefined || !(key in b) || ignored(pair, key)) continue;
+				stack.push({ a: a[key], b: b[key], key: `.${key}`, up: pair });
 			}
-			const key = frame.keys[frame.i++];
-			const a = frame.a[key];
-			// Keys the parser does not produce (a walker's `data`, say) are not compared, and a
-			// removed frontmatter (`null` or deleted) parses back as an empty one.
-			const ignored =
-				IGNORED_KEYS.has(key) ||
-				(key === 'raw' && frame.rawIgnored) ||
-				(frame.root && (key === 'comments' || (key === 'frontmatter' && a === null))) ||
-				a === undefined ||
-				!(key in frame.b);
-			if (ignored) continue;
-			const rawIgnored = frame.a.type === 'JSXAttribute' && key === 'value';
-			if (!enter(a, frame.b[key], rawIgnored, false, `.${key}`)) {
-				return found(`.${key}`, a, frame.b[key]);
-			}
-		} else {
-			if (frame.i >= frame.a.length) {
-				frames.pop();
-				continue;
-			}
-			const i = frame.i++;
-			const x = frame.a[i];
-			const y = frame.b[i];
-			const same =
-				'node' in x && 'node' in y
-					? enter(x.node, y.node, false, false, `[${i}]`)
-					: 'text' in x && 'text' in y && sameLeaf(x.text, y.text);
-			if (!same) return found(`[${i}]`, unwrap(x), unwrap(y));
+		} else if (a !== b) {
+			return pair;
 		}
 	}
 	return undefined;
 }
 
-function unwrap(item: Item): unknown {
-	return 'node' in item ? item.node : item.text;
+function ignored({ a, up }: Pair, key: string): boolean {
+	if (IGNORED_KEYS.has(key)) return true;
+	if (key === 'raw') return a.type === 'JSXText' || up?.a.type === 'JSXAttribute';
+	// At the root: comments, and a removed frontmatter, which parses back as an empty one.
+	return !up && (key === 'comments' || (key === 'frontmatter' && a.frontmatter === null));
+}
+
+function joinText(items: unknown[]): unknown[] {
+	const joined: Node[] = [];
+	for (const item of items) {
+		if (!isObject(item) || item.type !== 'JSXText') {
+			joined.push(item as Node);
+		} else if (item.value !== '') {
+			const last = joined[joined.length - 1];
+			if (last?.type === 'JSXText') last.value += item.value;
+			else joined.push({ type: 'JSXText', value: item.value });
+		}
+	}
+	return joined;
+}
+
+function path(pair: Pair): string {
+	let result = '';
+	for (let p: Pair | undefined = pair; p; p = p.up) result = p.key + result;
+	return result.slice(1);
 }
 
 function isObject(value: unknown): value is Node {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function sameLeaf(a: unknown, b: unknown): boolean {
-	if (a === b) return true;
-	// The parser reads its input as UTF-8, so a lone surrogate comes back as U+FFFD.
-	return typeof a === 'string' && typeof b === 'string' && toWellFormed(a) === b;
-}
-
-function toWellFormed(text: string): string {
-	return text.replace(
-		/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
-		'\uFFFD',
-	);
-}
-
-/** Children with each run of `JSXText` nodes joined into one value, and empty text dropped. */
-function joinText(items: unknown[]): Item[] {
-	const joined: Item[] = [];
-	for (const item of items) {
-		if (!isObject(item) || item.type !== 'JSXText') {
-			joined.push({ node: item });
-			continue;
-		}
-		const value = typeof item.value === 'string' ? item.value : '';
-		const last = joined[joined.length - 1];
-		if (value === '') continue;
-		if (last && 'text' in last) last.text += value;
-		else joined.push({ text: value });
-	}
-	return joined;
+function describe(value: unknown): string {
+	if (Array.isArray(value)) return `${value.length} items`;
+	if (isObject(value)) return `${value.type ?? 'object'} node`;
+	const text = JSON.stringify(value) ?? String(value);
+	return text.length > 60 ? `${text.slice(0, 57)}...` : text;
 }
 
 // #endregion

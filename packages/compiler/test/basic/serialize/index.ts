@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { parse } from '@astrojs/compiler-rs';
 import { parse as parseAsync } from '@astrojs/compiler-rs/async';
-import { type SerializeOptions, serialize } from '@astrojs/compiler-rs/utils';
+import { serialize } from '@astrojs/compiler-rs/utils';
 
 const FIXTURE = `---
 let value = 'world';
@@ -29,8 +29,8 @@ let content = "Testing 123";
 </Markdown>
 `;
 
-function roundTrip(input: string, options?: SerializeOptions): string {
-	return serialize(parse(input).ast, input, options);
+function roundTrip(input: string): string {
+	return serialize(parse(input).ast, input);
 }
 
 function hasErrors(input: string): boolean {
@@ -48,13 +48,6 @@ describe('serialize', () => {
 	it('round-trips the fixture', async () => {
 		const { ast } = await parseAsync(FIXTURE);
 		assert.equal(serialize(ast, FIXTURE), FIXTURE);
-	});
-
-	it('self-closes elements', () => {
-		const source = '<div />';
-		const { ast } = parse(source);
-		assert.equal(serialize(ast, source, { selfClose: false }), '<div></div>');
-		assert.equal(serialize(ast, source), '<div />');
 	});
 
 	it('keeps raw attribute quoting', () => {
@@ -114,10 +107,6 @@ describe('serialize/forms', () => {
 
 	it('normalises the quoting of unquoted values the parser reads differently', () => {
 		assert.equal(roundTrip('<a e=f=g href=/foo/ />'), '<a e="f=g" href="/foo/" />');
-	});
-
-	it('prints void elements without a slash when selfClose is false', () => {
-		assert.equal(roundTrip('<br /><Foo />', { selfClose: false }), '<br><Foo></Foo>');
 	});
 });
 
@@ -186,7 +175,12 @@ describe('serialize/edits', () => {
 		const { ast } = parse(source);
 		ast.body[0].expression.right.children.push({
 			type: 'JSXElement',
-			openingElement: { type: 'JSXOpeningElement', name: { type: 'JSXIdentifier', name: 'c' } },
+			openingElement: {
+				type: 'JSXOpeningElement',
+				name: { type: 'JSXIdentifier', name: 'c' },
+				attributes: [],
+				selfClosing: true,
+			},
 			children: [],
 		});
 		assert.equal(serialize(ast, source), '{ok && <a /><b /><c />}');
@@ -289,7 +283,7 @@ describe('serialize/failures', () => {
 		ast.body[0].children[0].expression.name = 'b';
 		assert.throws(
 			() => serialize(ast, source),
-			/parses differently at `body\[0\]\.children\[0\]\.expression\.name` \(AST: "b", output: "a"\)\. This happens when a JavaScript node was edited or created/,
+			/parses differently at `body\[0\]\.children\[0\]\.expression\.name` \(AST: "b", output: "a"\)\. JavaScript is copied from the source/,
 		);
 	});
 
@@ -334,14 +328,13 @@ describe('serialize/failures', () => {
 		}
 	});
 
-	it('rejects circular parent links', () => {
-		const source = '<p>x</p>';
+	it('ignores parent links', () => {
+		const source = '<p>{a}</p>';
 		const { ast } = parse(source);
 		ast.body[0].parent = ast;
-		assert.throws(() => serialize(ast, source), {
-			name: 'TypeError',
-			message: /circular reference at `body\[0\]\.parent`/,
-		});
+		ast.body[0].children[0].parent = ast.body[0];
+		ast.body[0].children[0].expression.parent = ast.body[0].children[0];
+		assert.equal(serialize(ast, source), source);
 	});
 
 	it('rejects the placeholder AST of a parse with errors', () => {
@@ -358,14 +351,10 @@ describe('serialize/failures', () => {
 			openingElement: { type: 'JSXOpeningElement', name: { type: 'JSXIdentifier', name: 'b' } },
 			children: [],
 		};
-		assert.throws(() => serialize(ast, source), /edited in place, but not replaced by a new node/);
-	});
-
-	it('rejects an attribute value with both quote characters', () => {
-		const source = '<p t="x" />';
-		const { ast } = parse(source);
-		ast.body[0].openingElement.attributes[0].value.value = `"it's"`;
-		assert.throws(() => serialize(ast, source), /contains both " and '/);
+		assert.throws(
+			() => serialize(ast, source),
+			/parses differently at `body\[0\]\.expression\.right/,
+		);
 	});
 
 	it('rejects an unknown node type', () => {
