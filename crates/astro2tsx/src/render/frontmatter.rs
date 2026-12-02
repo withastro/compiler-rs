@@ -584,7 +584,37 @@ mod tests {
                 true,
             ),
             ("---\nimport type { Props } from './t';\n---\n<div/>", true),
-            ("---\nimport Props from './t';\n---\n<div/>", true),
+            ("---\nimport Props from './t';\n---\n<div/>", false),
+            ("---\nimport type Props from './t';\n---\n<div/>", true),
+            (
+                "---\nimport { default as Props } from './t';\n---\n<div/>",
+                false,
+            ),
+            (
+                "---\nimport type { default as Props } from './t';\n---\n<div/>",
+                true,
+            ),
+            (
+                "---\nimport { type default as Props } from './t';\n---\n<div/>",
+                true,
+            ),
+            ("---\nimport * as Props from './t';\n---\n<div/>", false),
+            (
+                "---\nimport type * as Props from './t';\n---\n<div/>",
+                false,
+            ),
+            (
+                "---\nimport Props, { Other } from './t';\n---\n<div/>",
+                false,
+            ),
+            (
+                "---\nimport Other, * as Props from './t';\n---\n<div/>",
+                false,
+            ),
+            (
+                "---\nimport Other, { Props } from './t';\n---\n<div/>",
+                true,
+            ),
             (
                 "---\nexport interface Props { a: string }\n---\n<div/>",
                 true,
