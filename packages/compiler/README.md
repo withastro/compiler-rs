@@ -35,40 +35,25 @@ const result = parse(source);
 console.log(JSON.stringify(result.ast, null, 2));
 ```
 
-#### Edit `.astro` source without reprinting it
+#### Edit `.astro` source in place
 
-`applyEdits` changes parts of a source string by position and leaves every other character as it was.
-Edits use the `start`/`end` offsets of AST nodes from `parse`.
+`applyEdits` replaces ranges of the source and leaves everything else untouched. Offsets are the `start`/`end` of AST nodes from `parse`, in UTF-16 code units of the original source.
 
 ```js
 import { parse } from "@astrojs/compiler-rs";
 import { applyEdits } from "@astrojs/compiler-rs/edits";
 
 const { ast } = parse(source);
-const imports = ast.frontmatter.program.body.filter((node) => node.type === "ImportDeclaration");
-const card = ast.body.find(
-  (node) => node.type === "JSXElement" && node.openingElement.name.name === "Card",
-);
+const { openingElement, closingElement } = ast.body[0];
 
-const { code } = applyEdits(source, [
-  { start: imports.at(-1).end, end: imports.at(-1).end, text: '\nimport Panel from "./Panel.astro";' },
-  { ...card.openingElement.name, text: "Panel" },
-  { ...card.closingElement.name, text: "Panel" },
-]);
+// Rename `<Card>...</Card>` to `<Panel>...</Panel>`.
+const { code } = applyEdits(
+  source,
+  [openingElement.name, closingElement.name].map(({ start, end }) => ({ start, end, text: "Panel" })),
+);
 ```
 
-An edit is `{ start, end, text }`. All offsets refer to the original source, in UTF-16 code units, in any order; offset 0 is
-before a byte order mark. Edits must not overlap, but may touch. Several insertions at one offset are applied in array
-order, and an insertion at the start of a replaced range lands before the replacement. Invalid arguments (a bad range,
-text that is not a string, overlapping edits) throw a `TypeError`.
-
-After applying the edits, the result is parsed and returned as `{ code, ast, diagnostics }`, like `parse(code)` plus
-the code; `applyEdits` throws if the result has parse errors.
-
-`applyEdits` does not check that code outside the edits is still parsed the way it was. An edit can parse cleanly and
-still change its neighbours: an `if (x)` inserted after a statement takes in the next one, and appending ` * c` to `b`
-in `a + b` gives `a + b * c` by operator precedence. Callers that need that guarantee should check the returned `ast`.
-A stricter, opt-in check is planned.
+Edits may come in any order and may touch but not overlap. Insertions at the same offset keep their array order. The result is parsed and returned with its AST; `applyEdits` throws if it has parse errors. It does not check that code outside the edits is parsed the same way as before.
 
 ## Contributing
 

@@ -2,4 +2,4 @@
 "@astrojs/compiler-rs": minor
 ---
 
-Adds `@astrojs/compiler-rs/edits` with `applyEdits`. `applyEdits` applies a list of edits addressed by the `start`/`end` of AST nodes from `parse()`, leaves the rest of the source untouched and returns the edited code with its AST, so a tool can rename a component, add an import or change an attribute without reformatting the file. It refuses results with parse errors; it does not check that code outside the edits keeps its structure.
+Adds `applyEdits` in `@astrojs/compiler-rs/edits`, which replaces ranges of `.astro` source at AST offsets without reformatting the rest of the file and returns the edited code with its AST.
