@@ -48,16 +48,15 @@ export function removeNode(target: Span): Edit {
  * edits that touch are allowed. Several insertions at one offset are applied in array order, and an
  * insertion at the start of a replaced range lands before the replacement.
  *
- * The source must parse without errors, and so must the result. `applyEdits` does not check that
- * code outside the edits is still parsed the same way: an edit whose text parses cleanly can still
- * change its neighbours (an inserted `if (x)` takes in the next statement, `b` with ` * c` appended
- * binds by operator precedence). Callers that need that guarantee must check the returned `ast`.
+ * The result must parse without errors. `applyEdits` does not check that code outside the edits is
+ * still parsed the same way: an edit whose text parses cleanly can still change its neighbours (an
+ * inserted `if (x)` takes in the next statement, `b` with ` * c` appended binds by operator
+ * precedence). Callers that need that guarantee must check the returned `ast`.
  *
  * @throws {TypeError} if `source` is not a string, `edits` is not an array of objects, or an edit
  * has an invalid range, splits a surrogate pair, has text that is not a well-formed string or
  * overlaps another edit.
- * @throws {Error} if `source` or the result has parse errors, or, with an "Internal parser failure"
- * message, if the parser itself fails.
+ * @throws {Error} if the result has parse errors.
  */
 export function applyEdits(source: string, edits: readonly Edit[]): EditResult {
 	if (typeof source !== 'string') {
@@ -97,8 +96,6 @@ export function applyEdits(source: string, edits: readonly Edit[]): EditResult {
 		}
 	}
 
-	parseOrThrow(source, 'the source', 'The source has parse errors, so it cannot be edited');
-
 	let code = '';
 	let pos = 0;
 	for (const edit of sorted) {
@@ -107,7 +104,14 @@ export function applyEdits(source: string, edits: readonly Edit[]): EditResult {
 	}
 	code += source.slice(pos);
 
-	const result = parseOrThrow(code, 'the edited source', 'The edited source has parse errors');
+	const result = mapParseResult(parseAstroSync(code));
+	const error = result.diagnostics.find((d) => d.severity === 'error');
+	if (error) {
+		const at = error.labels[0];
+		throw new Error(
+			`The edited source has parse errors: ${error.text}${at ? ` (${at.line}:${at.column})` : ''}`,
+		);
+	}
 	return { code, ...result };
 }
 
@@ -117,23 +121,4 @@ function isHighSurrogate(s: string, i: number): boolean {
 
 function isLowSurrogate(s: string, i: number): boolean {
 	return (s.charCodeAt(i) & 0xfc00) === 0xdc00;
-}
-
-function parseOrThrow(source: string, what: string, message: string): ParseResult {
-	let result: ParseResult;
-	try {
-		result = mapParseResult(parseAstroSync(source));
-	} catch (cause) {
-		// The package targets ES2020, whose `Error` constructor typings have no `cause` option.
-		throw Object.assign(
-			new Error(`Internal parser failure on ${what}: ${(cause as Error).message}`),
-			{ cause },
-		);
-	}
-	const error = result.diagnostics.find((d) => d.severity === 'error');
-	if (error) {
-		const at = error.labels[0];
-		throw new Error(`${message}: ${error.text}${at ? ` (${at.line}:${at.column})` : ''}`);
-	}
-	return result;
 }

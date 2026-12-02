@@ -249,6 +249,10 @@ const title = 'Hi'
 		assert.equal(code, '---\r\nconst a = 1;\r\n---\r\n<p>b</p>\r\n');
 	});
 
+	it('accepts edits that fix a source with parse errors', () => {
+		assert.equal(applyEdits('<p>a', [{ start: 4, end: 4, text: '</p>' }]).code, '<p>a</p>');
+	});
+
 	it('returns the source unchanged for no edits', () => {
 		const source = '<p>a</p>\n';
 		const result = applyEdits(source, []);

@@ -104,24 +104,6 @@ describe('applyEdits refuses', () => {
 		}
 	});
 
-	it('an internal parser failure, reported as such', () => {
-		assert.throws(
-			() => applyEdits('<a b="1>x</a><i c="2"/>', []),
-			(error: Error) => {
-				assert.match(error.message, /^Internal parser failure on the source: /);
-				assert.doesNotMatch(error.message, /parse errors/);
-				return true;
-			},
-		);
-	});
-
-	it('a source with parse errors', () => {
-		assert.throws(
-			() => applyEdits('<p>a', []),
-			/The source has parse errors, so it cannot be edited/,
-		);
-	});
-
 	it('a result with parse errors', () => {
 		const source = '<main><p>{x}</p></main>';
 		assert.throws(

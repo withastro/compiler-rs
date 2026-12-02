@@ -63,9 +63,8 @@ before a byte order mark. Edits must not overlap, but may touch. Several inserti
 order, and an insertion at the start of a replaced range lands before the replacement. Invalid arguments (a bad range,
 text that is not a string, overlapping edits) throw a `TypeError`.
 
-The source must parse without errors. After applying the edits, the result is parsed again and returned as
-`{ code, ast, diagnostics }`, like `parse(code)` plus the code; `applyEdits` throws if the result has parse errors. If
-the parser itself fails, the error message starts with "Internal parser failure".
+After applying the edits, the result is parsed and returned as `{ code, ast, diagnostics }`, like `parse(code)` plus
+the code; `applyEdits` throws if the result has parse errors.
 
 `applyEdits` does not check that code outside the edits is still parsed the way it was. An edit can parse cleanly and
 still change its neighbours: an `if (x)` inserted after a statement takes in the next one, and appending ` * c` to `b`
