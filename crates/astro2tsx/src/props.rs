@@ -1,7 +1,8 @@
 use biome_js_syntax::{
-    AnyJsDeclarationClause, AnyJsExportClause, AnyJsExportNamedSpecifier, AnyJsRoot, JsExport,
-    JsIdentifierBinding, JsLanguage, JsSyntaxKind, JsSyntaxToken, TsInterfaceDeclaration,
-    TsTypeAliasDeclaration, TsTypeParameters, unescape_js_string,
+    AnyJsCombinedSpecifier, AnyJsDeclarationClause, AnyJsExportClause, AnyJsExportNamedSpecifier,
+    AnyJsImportClause, AnyJsNamedImportSpecifier, AnyJsRoot, JsExport, JsIdentifierBinding,
+    JsImport, JsLanguage, JsNamedImportSpecifiers, JsSyntaxKind, JsSyntaxToken,
+    TsInterfaceDeclaration, TsTypeAliasDeclaration, TsTypeParameters, unescape_js_string,
 };
 use biome_rowan::{AstNode, AstNodeList, AstSeparatedList, SyntaxNode, WalkEvent};
 
@@ -126,14 +127,62 @@ fn fill_generics(analysis: &mut PropsAnalysis, parameters: &TsTypeParameters) {
     analysis.generics_args = format!("<{}>", names.join(", "));
 }
 
+/// Returns whether `import` binds `Props` to something that can name a type.
+///
+/// Named imports always count. A module's default export counts only when imported with
+/// `type`. Namespace imports never count.
 fn import_binds_props(import: &JsNode) -> bool {
-    import.descendants().any(|node| {
-        JsIdentifierBinding::cast(node).is_some_and(|binding| {
-            binding
-                .name_token()
-                .is_ok_and(|token| unescape_js_string(token.token_text_trimmed()) == "Props")
+    let Some(clause) = JsImport::cast_ref(import).and_then(|import| import.import_clause().ok())
+    else {
+        return false;
+    };
+    match clause {
+        // A plain default import is usually a component, which cannot be used as a type. Astro's
+        // tsconfig presets enable `verbatimModuleSyntax`, so a type-only default export already
+        // needs `import type` there.
+        AnyJsImportClause::JsImportDefaultClause(clause) => {
+            clause.type_token().is_some()
+                && clause
+                    .default_specifier()
+                    .and_then(|specifier| specifier.local_name())
+                    .is_ok_and(|binding| binding_has_name(binding.syntax(), "Props"))
+        }
+        AnyJsImportClause::JsImportNamedClause(clause) => {
+            let type_only = clause.type_token().is_some();
+            clause
+                .named_specifiers()
+                .is_ok_and(|specifiers| named_specifiers_bind_props(&specifiers, type_only))
+        }
+        AnyJsImportClause::JsImportCombinedClause(clause) => match clause.specifier() {
+            Ok(AnyJsCombinedSpecifier::JsNamedImportSpecifiers(specifiers)) => {
+                named_specifiers_bind_props(&specifiers, false)
+            }
+            _ => false,
+        },
+        AnyJsImportClause::JsImportBareClause(_)
+        | AnyJsImportClause::JsImportNamespaceClause(_) => false,
+    }
+}
+
+fn named_specifiers_bind_props(specifiers: &JsNamedImportSpecifiers, type_only: bool) -> bool {
+    specifiers
+        .specifiers()
+        .iter()
+        .filter_map(Result::ok)
+        .any(|specifier| match specifier {
+            AnyJsNamedImportSpecifier::JsShorthandNamedImportSpecifier(specifier) => specifier
+                .local_name()
+                .is_ok_and(|binding| binding_has_name(binding.syntax(), "Props")),
+            AnyJsNamedImportSpecifier::JsNamedImportSpecifier(specifier) => {
+                specifier
+                    .local_name()
+                    .is_ok_and(|binding| binding_has_name(binding.syntax(), "Props"))
+                    && (type_only
+                        || specifier.type_token().is_some()
+                        || !specifier.name().is_ok_and(|name| name.is_default()))
+            }
+            AnyJsNamedImportSpecifier::JsBogusNamedImportSpecifier(_) => false,
         })
-    })
 }
 
 fn module_items(root: &AnyJsRoot) -> Vec<JsNode> {
