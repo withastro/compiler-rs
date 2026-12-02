@@ -78,14 +78,12 @@ const VOID_ELEMENTS = new Set([
  * ```
  */
 export function serialize(ast: Node, source: string, options: SerializeOptions = {}): string {
-	if (ast === null || typeof ast !== 'object') {
-		throw new TypeError(
-			`serialize() expects the AstroRoot returned by parse(), got ${ast === null ? 'null' : typeof ast}`,
-		);
+	if (ast?.type !== 'AstroRoot') {
+		throw new TypeError('serialize() expects the AstroRoot returned by parse()');
 	}
-	if (ast.type !== 'AstroRoot') {
-		throw new TypeError(
-			`serialize() expects the AstroRoot returned by parse(), not a "${ast.type ?? ''}" node`,
+	if (isPlaceholder(ast)) {
+		throw new Error(
+			'serialize() cannot print the placeholder AST that parse() returns for source with errors',
 		);
 	}
 	assertAcyclic(ast);
@@ -94,7 +92,10 @@ export function serialize(ast: Node, source: string, options: SerializeOptions =
 	const reparsed = parseAstroSync(output);
 	const error = reparsed.diagnostics.find((d) => d.severity === 'error');
 	if (error) {
-		throw new Error(`serialize() printed source that does not parse: ${error.text}`);
+		const at = error.labels[0];
+		throw new Error(
+			`serialize() printed source that does not parse: ${error.text}${at ? ` at ${at.line}:${at.column} of the output` : ''}. Text and comments cannot contain markup or JavaScript syntax such as "<", "{" or "-->".`,
+		);
 	}
 	const difference = firstDifference(ast, JSON.parse(reparsed.ast));
 	if (difference) {
@@ -105,12 +106,14 @@ export function serialize(ast: Node, source: string, options: SerializeOptions =
 	return output;
 }
 
-/**
- * `parse()` returns a placeholder tree (a zero-width `<this />`) for source with errors.
- */
-function parseErrorsError(): Error {
-	return new Error(
-		'serialize() cannot print the AST of a parse with errors: parse() returns a placeholder tree when its diagnostics hold an error',
+/** `parse()` returns a lone zero-width `<this />` for source with errors. */
+function isPlaceholder(ast: Node): boolean {
+	const [element] = ast.body;
+	return (
+		ast.body.length === 1 &&
+		element.type === 'JSXElement' &&
+		element.end === 0 &&
+		element.openingElement.name.name === 'this'
 	);
 }
 
@@ -235,8 +238,6 @@ class Printer {
 	}
 
 	private element(node: Node): Task[] {
-		const elementSpan = optSpan(node);
-		if (elementSpan && elementSpan[0] === elementSpan[1]) throw parseErrorsError();
 		const opening = node.openingElement;
 		const name = tagName(opening?.name);
 		const tasks: Task[] = [`<${name}`];

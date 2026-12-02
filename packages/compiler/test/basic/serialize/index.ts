@@ -296,8 +296,11 @@ describe('serialize/failures', () => {
 	it('rejects text that parses as markup', () => {
 		const source = '<p>x</p>';
 		const { ast } = parse(source);
-		ast.body[0].children[0].value = 'a {b}';
-		assert.throws(() => serialize(ast, source), /serialize\(\)/);
+		ast.body[0].children[0].value = 'a<b';
+		assert.throws(
+			() => serialize(ast, source),
+			/does not parse: Unexpected token at 1:7 of the output\. Text and comments cannot contain/,
+		);
 	});
 
 	it('rejects a comment containing -->', () => {
@@ -321,22 +324,14 @@ describe('serialize/failures', () => {
 		);
 	});
 
-	it('rejects a node that is not the root', () => {
-		const source = '<p>x</p>';
-		const { ast } = parse(source);
-		assert.throws(() => serialize(ast.body[0], source), {
-			name: 'TypeError',
-			message: /expects the AstroRoot returned by parse\(\), not a "JSXElement" node/,
-		});
-	});
-
-	it('rejects undefined', () => {
-		// A mistyped property, such as `result.tree` for `result.ast`.
-		const missing = parse('<p>x</p>').ast.missing;
-		assert.throws(() => serialize(missing, ''), {
-			name: 'TypeError',
-			message: /expects the AstroRoot returned by parse\(\), got undefined/,
-		});
+	it('rejects anything but the root', () => {
+		const { ast } = parse('<p>x</p>');
+		for (const value of [ast.body[0], [], undefined]) {
+			assert.throws(() => serialize(value as any, ''), {
+				name: 'TypeError',
+				message: 'serialize() expects the AstroRoot returned by parse()',
+			});
+		}
 	});
 
 	it('rejects circular parent links', () => {
@@ -350,13 +345,9 @@ describe('serialize/failures', () => {
 	});
 
 	it('rejects the placeholder AST of a parse with errors', () => {
-		const input = '<ul><li>a<li>b</ul>';
-		const result = parse(input);
-		assert.ok(result.diagnostics.some((d) => d.severity === 'error'));
-		assert.throws(
-			() => serialize(result.ast, input),
-			/cannot print the AST of a parse with errors/,
-		);
+		const input = '<p>{</p>';
+		assert.throws(() => serialize(parse(input).ast, input), /placeholder AST/);
+		assert.equal(serialize(parse('<this />').ast, '<this />'), '<this />');
 	});
 
 	it('rejects new markup in place of markup inside an expression', () => {
