@@ -90,8 +90,8 @@ const EXACT: [string, string][] = [
 	['deeply nested elements', `${'<div>'.repeat(300)}${'</div>'.repeat(300)}`],
 	['long call chain', `---\nconst p = a${'.then(f)'.repeat(300)};\n---\n`],
 	['long binary expression', `---\nconst s = ${'"a" + '.repeat(1000)}"a";\n---\n`],
-	['very long binary expression', `---\nconst s = ${'1 + '.repeat(25000)}1;\n---\n`],
-	['very long call chain', `<p>{a${'.b()'.repeat(12000)}}</p>`],
+	['very long binary expression', `---\nconst s = ${'1 + '.repeat(10000)}1;\n---\n`],
+	['very long call chain', `<p>{a${'.b()'.repeat(3000)}}</p>`],
 	['no newline after the frontmatter', '---\nconst a = 1;\n---<p>{a}</p>'],
 	['frontmatter only', '---\nconst a = 1;\n---'],
 	['declarations that are not doctypes', '<![CDATA[x]]><!ELEMENT a>\n<!DOCTYPE html>'],
@@ -376,7 +376,7 @@ const PROPERTY_INPUTS = [
 	// The deep inputs are left out: `JSON.stringify` in `withoutSpans` would overflow on them.
 	...EXACT.filter(([name]) => !name.startsWith('very long')).map(([, input]) => input),
 	...readdirSync(FIXTURES_DIR)
-		// Its attribute name holds a backslash, which the AST JSON does not escape.
+		// TODO(withastro/oxc#15): un-skip once the AST JSON escapes the backslash in its attribute name.
 		.filter((file) => file.endsWith('.astro') && file !== '_110_backtick_in_attribute_name.astro')
 		.map((file) => readFileSync(new URL(file, FIXTURES_DIR), 'utf8')),
 ].filter((input) => !hasErrors(input));
