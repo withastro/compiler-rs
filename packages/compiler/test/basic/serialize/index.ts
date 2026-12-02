@@ -219,11 +219,11 @@ describe('serialize/edits', () => {
 	});
 
 	it('ignores properties the parser does not produce', () => {
-		const source = '<p>{a}</p>';
+		const source = '<i /><p>{a}</p>';
 		const { ast } = parse(source);
-		ast.body[0].data = { visited: true };
-		ast.body[0].children[0].expression.data = { visited: true };
-		assert.equal(serialize(ast, source), '<p>{a}</p>');
+		ast.body[1].data = { visited: true };
+		ast.body[1].children[0].expression.data = { sibling: ast.body[0] };
+		assert.equal(serialize(ast, source), '<i /><p>{a}</p>');
 	});
 
 	it('prints a subtree used twice', () => {

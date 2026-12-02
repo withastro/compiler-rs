@@ -336,16 +336,14 @@ class Printer {
 	private js(start: number, end: number, subtree: unknown): Task[] {
 		const holes = collectHoles(subtree)
 			.map((hole) => ({ hole, span: this.holeSpan(hole, start, end) }))
-			.sort((a, b) => a.span[0] - b.span[0]);
+			.sort((a, b) => a.span[0] - b.span[0] || b.span[1] - a.span[1]);
 		const tasks: Task[] = [];
 		let pos = start;
 		for (const { hole, span } of holes) {
 			const [holeStart, holeEnd] = span;
-			if (holeStart < pos || holeEnd > end) {
-				throw new Error(
-					`serialize() found markup at ${holeStart}..${holeEnd} outside its JavaScript region ${start}..${end}`,
-				);
-			}
+			// Markup reached through properties the parser does not produce (a walker's `data`,
+			// say) lies outside the region, or inside a hole already printed.
+			if (holeStart < pos || holeStart > holeEnd || holeEnd > end) continue;
 			tasks.push(this.slice(pos, holeStart), { node: hole });
 			pos = holeEnd;
 		}
@@ -368,9 +366,9 @@ class Printer {
 			);
 		}
 		if (!isImplicitFragment(hole)) return holeSpan;
-		let holeStart = Math.max(holeSpan[0], start);
-		let holeEnd = Math.max(Math.min(holeSpan[1], end), holeStart);
-		const text = this.slice(holeStart, holeEnd);
+		let holeStart = holeSpan[0];
+		let holeEnd = Math.min(holeSpan[1], end);
+		const text = this.source.slice(holeStart, holeEnd);
 		holeStart += text.length - text.trimStart().length;
 		holeEnd -= text.length - text.trimEnd().length;
 		return [holeStart, holeEnd];
