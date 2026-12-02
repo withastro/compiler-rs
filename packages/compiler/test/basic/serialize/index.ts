@@ -139,7 +139,7 @@ describe('serialize/errors', () => {
 	it('rejects edited JavaScript', () => {
 		assert.throws(
 			() => edit('<p>{a}</p>', (ast) => (ast.body[0].children[0].expression.name = 'b')),
-			/output parses differently at `body\[0\]\.children\[0\]\.expression\.name` \(AST: "b", output: "a"\)/,
+			/output parses differently at `body\[0\]\.children\[0\]\.expression\.name`: expected "b", got "a"/,
 		);
 		assert.throws(
 			() => edit('{ok && <a />}', (ast) => (ast.body[0].expression.right = element('b'))),
@@ -150,7 +150,7 @@ describe('serialize/errors', () => {
 	it('rejects text that does not parse back', () => {
 		assert.throws(
 			() => edit('<p>x</p>', (ast) => (ast.body[0].children[0].value = 'a<b')),
-			/does not parse: Unexpected token at 1:7 of the output\. Text and comments cannot contain/,
+			/printed invalid source: Unexpected token at 1:8$/,
 		);
 		assert.throws(
 			() => edit('<!-- x -->', (ast) => (ast.body[0].value = ' a --> b ')),
@@ -183,7 +183,7 @@ describe('serialize/errors', () => {
 	});
 
 	it('rejects the placeholder AST of a parse with errors', () => {
-		assert.throws(() => roundTrip('<p>{</p>'), /placeholder AST/);
+		assert.throws(() => roundTrip('<p>{</p>'), /AST of a source with parse errors/);
 		assert.equal(roundTrip('<this />'), '<this />');
 	});
 });
@@ -194,7 +194,7 @@ const FIXTURES_DIR = new URL(
 );
 
 function hasErrors(source: string): boolean {
-	return parse(source).diagnostics.some((d) => d.severity === 'error');
+	return parse(source).diagnostics.some((diagnostic) => diagnostic.severity === 'error');
 }
 
 function withoutSpans(ast: unknown): string {
