@@ -53,52 +53,45 @@ export function removeNode(target: Span): Edit {
  * inserted `if (x)` takes in the next statement, `b` with ` * c` appended binds by operator
  * precedence). Callers that need that guarantee must check the returned `ast`.
  *
- * @throws {TypeError} if `source` is not a string, `edits` is not an array of objects, or an edit
- * has an invalid range, splits a surrogate pair, has text that is not a well-formed string or
- * overlaps another edit.
+ * @throws {TypeError} if an edit is malformed or overlaps another.
  * @throws {Error} if the result has parse errors.
  */
-export function applyEdits(source: string, edits: readonly Edit[]): EditResult {
-	if (typeof source !== 'string') {
-		throw new TypeError('applyEdits: source must be a string');
+export function applyEdits(source: string, edits: readonly Edit[]): ParseResult & { code: string } {
+	if (!Array.isArray(edits)) {
+		throw new TypeError('applyEdits: edits must be an array');
 	}
-	if (!Array.isArray(edits) || edits.some((edit) => edit === null || typeof edit !== 'object')) {
-		throw new TypeError('applyEdits: edits must be an array of { start, end, text } objects');
-	}
-	const sorted = edits
-		.map(({ start, end, text }, index) => {
-			if (
-				!Number.isInteger(start) ||
-				!Number.isInteger(end) ||
-				start < 0 ||
-				end < start ||
-				end > source.length
-			) {
-				throw new TypeError(
-					`Edit ${index}: invalid range ${start}-${end} (source length ${source.length})`,
-				);
-			}
-			// With the `u` flag, only unpaired surrogates match.
-			if (typeof text !== 'string' || /\p{Surrogate}/u.test(text)) {
-				throw new TypeError(`Edit ${index}: text must be a well-formed string`);
-			}
-			for (const offset of [start, end]) {
-				if (isLowSurrogate(source, offset) && isHighSurrogate(source, offset - 1)) {
-					throw new TypeError(`Edit ${index}: offset ${offset} splits a surrogate pair`);
-				}
-			}
-			return { start, end, text, index };
-		})
-		.sort((a, b) => a.start - b.start || a.end - b.end || a.index - b.index);
-	for (let i = 1; i < sorted.length; i++) {
-		if (sorted[i].start < sorted[i - 1].end) {
-			throw new TypeError(`Edits ${sorted[i - 1].index} and ${sorted[i].index} overlap`);
+	const sorted: (Edit & { index: number })[] = [];
+	for (let index = 0; index < edits.length; index++) {
+		const edit = edits[index];
+		if (typeof edit !== 'object' || edit === null) {
+			throw new TypeError(`applyEdits: edit ${index} is not an object`);
 		}
+		const { start, end, text } = edit;
+		if (
+			!Number.isInteger(start) ||
+			!Number.isInteger(end) ||
+			start < 0 ||
+			start > end ||
+			end > source.length
+		) {
+			throw new TypeError(`applyEdits: edit ${index} has an invalid range ${start}-${end}`);
+		}
+		if (splitsSurrogatePair(source, start) || splitsSurrogatePair(source, end)) {
+			throw new TypeError(`applyEdits: edit ${index} splits a surrogate pair`);
+		}
+		if (typeof text !== 'string' || !text.isWellFormed()) {
+			throw new TypeError(`applyEdits: edit ${index} text is not a well-formed string`);
+		}
+		sorted.push({ start, end, text, index });
 	}
+	sorted.sort((a, b) => a.start - b.start || a.end - b.end || a.index - b.index);
 
 	let code = '';
 	let pos = 0;
-	for (const edit of sorted) {
+	for (const [i, edit] of sorted.entries()) {
+		if (edit.start < pos) {
+			throw new TypeError(`applyEdits: edits ${sorted[i - 1].index} and ${edit.index} overlap`);
+		}
 		code += source.slice(pos, edit.start) + edit.text;
 		pos = edit.end;
 	}
@@ -108,17 +101,12 @@ export function applyEdits(source: string, edits: readonly Edit[]): EditResult {
 	const error = result.diagnostics.find((d) => d.severity === 'error');
 	if (error) {
 		const at = error.labels[0];
-		throw new Error(
-			`The edited source has parse errors: ${error.text}${at ? ` (${at.line}:${at.column})` : ''}`,
-		);
+		const location = at ? ` (${at.line}:${at.column + 1})` : '';
+		throw new Error(`applyEdits: the result has parse errors: ${error.text}${location}`);
 	}
 	return { code, ...result };
 }
 
-function isHighSurrogate(s: string, i: number): boolean {
-	return (s.charCodeAt(i) & 0xfc00) === 0xd800;
-}
-
-function isLowSurrogate(s: string, i: number): boolean {
-	return (s.charCodeAt(i) & 0xfc00) === 0xdc00;
+function splitsSurrogatePair(s: string, i: number): boolean {
+	return (s.charCodeAt(i - 1) & 0xfc00) === 0xd800 && (s.charCodeAt(i) & 0xfc00) === 0xdc00;
 }
