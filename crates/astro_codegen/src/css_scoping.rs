@@ -43,6 +43,9 @@ impl<'i> Visitor<'i> for GlobalSelectorVisitor {
     }
 
     fn visit_selector_list(&mut self, selectors: &mut SelectorList<'i>) -> Result<(), Self::Error> {
+        if !selectors.0.iter().any(selector_contains_global) {
+            return Ok(());
+        }
         // Rebuild the rule's top-level selector list, expanding any `:global()` that wraps a
         // selector list into one selector per item (`.x :global(ul, ol)` becomes the two
         // selectors `.x :global(ul)` and `.x :global(ol)`).
