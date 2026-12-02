@@ -501,8 +501,12 @@ const GLOBAL_UNIVERSAL_MARKER_NAME: &str = "--astro-scope-global-universal";
 
 /// lightningcss drops bare `*` before functional pseudos when printing (`*:nth-child` →
 /// `:nth-child`). We emit the marker as a workaround, then restore the canonical `*`.
-fn restore_printable_global_universal(css: &str) -> String {
-    css.replace(&format!(":{GLOBAL_UNIVERSAL_MARKER_NAME}"), "*")
+fn restore_printable_global_universal(css: String) -> String {
+    if css.contains(GLOBAL_UNIVERSAL_MARKER_NAME) {
+        css.replace(&format!(":{GLOBAL_UNIVERSAL_MARKER_NAME}"), "*")
+    } else {
+        css
+    }
 }
 
 /// Scope CSS selectors.
@@ -537,7 +541,7 @@ pub fn scope_css(css: &str, scope: &str, strategy: ScopedStyleStrategy) -> Strin
             dependencies: None,
         });
 
-    restore_printable_global_universal(&result.code)
+    restore_printable_global_universal(result.code)
 }
 
 struct ScopeVisitor<'a> {
