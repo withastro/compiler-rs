@@ -1,4 +1,5 @@
-use astro_codegen::{TransformOptions, transform};
+use astro_codegen::css_scoping::scope_css;
+use astro_codegen::{ScopedStyleStrategy, TransformOptions, transform};
 use oxc_allocator::Allocator;
 use oxc_parser::{ParseOptions, Parser};
 use oxc_span::SourceType;
@@ -46,6 +47,30 @@ fn social_links(bencher: divan::Bencher<'_, '_>) {
 #[divan::bench]
 fn header_drop_down(bencher: divan::Bencher<'_, '_>) {
     bench_codegen(bencher, include_str!("fixtures/HeaderDropDown.astro"));
+}
+
+const STYLES: &str = include_str!("fixtures/styles.css");
+
+fn bench_scope_css(bencher: divan::Bencher<'_, '_>, css: &str) {
+    bencher.bench_local(|| scope_css(css, "abc123", ScopedStyleStrategy::Attribute));
+}
+
+#[divan::bench]
+fn scope_css_small(bencher: divan::Bencher<'_, '_>) {
+    bench_scope_css(
+        bencher,
+        ".a > p:hover { color: red }\n:global(body) .a { margin: 0 }",
+    );
+}
+
+#[divan::bench]
+fn scope_css_medium(bencher: divan::Bencher<'_, '_>) {
+    bench_scope_css(bencher, STYLES);
+}
+
+#[divan::bench]
+fn scope_css_large(bencher: divan::Bencher<'_, '_>) {
+    bench_scope_css(bencher, &STYLES.repeat(20));
 }
 
 fn main() {
