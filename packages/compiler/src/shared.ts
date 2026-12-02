@@ -69,40 +69,17 @@ export function mapResult(
 	return result;
 }
 
-/** What `serialize()` needs to know about an AST returned by `parse()`. */
-export interface ParseInfo {
-	/** The source text, which `serialize()` copies JavaScript from. */
-	source: string;
-	/** Whether the parse reported errors, in which case the AST is a placeholder. */
-	hasErrors: boolean;
-}
-
-const parseInfo = new WeakMap<object, ParseInfo>();
-
-/** How `ast` was parsed, if it came from `parse()` in this module instance. */
-export function parseInfoOf(ast: object): ParseInfo | undefined {
-	return parseInfo.get(ast);
-}
-
 /**
  * Map the NAPI `ParseResult` to the public `ParseResult`.
  *
- * Parses the AST JSON string into an object and records `source` for `serialize()`.
+ * The only transformation is parsing the AST JSON string into an object.
  */
-export function mapParseResult(
-	result: {
-		ast: string;
-		diagnostics: CompileResult['diagnostics'];
-	},
-	source: string,
-): ParseResult {
-	const ast = JSON.parse(result.ast);
-	parseInfo.set(ast, {
-		source,
-		hasErrors: result.diagnostics.some((d) => d.severity === 'error'),
-	});
+export function mapParseResult(result: {
+	ast: string;
+	diagnostics: CompileResult['diagnostics'];
+}): ParseResult {
 	return {
-		ast,
+		ast: JSON.parse(result.ast),
 		diagnostics: result.diagnostics,
 	};
 }

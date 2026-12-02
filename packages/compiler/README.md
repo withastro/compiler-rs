@@ -46,10 +46,10 @@ import { serialize } from "@astrojs/compiler-rs/utils";
 const { ast } = parse(source);
 ast.body[0].openingElement.attributes.pop();
 
-const code = serialize(ast);
+const code = serialize(ast, source);
 ```
 
-Pass `{ source }` for an AST that did not come straight from `parse` (for example after `structuredClone`), and `{ selfClose: false }` to print `<div></div>` instead of `<div />`.
+Pass `{ selfClose: false }` to print `<div></div>` instead of `<div />`.
 
 ## Contributing
 

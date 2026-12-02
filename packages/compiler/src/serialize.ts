@@ -9,7 +9,6 @@
 // deep (a long `a + b + …` or `.then().then()…`), far beyond the call stack.
 
 import { parseAstroSync } from '@astrojs/compiler-binding';
-import { parseInfoOf } from './shared.js';
 
 /** Options for {@link serialize}. */
 export interface SerializeOptions {
@@ -20,11 +19,6 @@ export interface SerializeOptions {
 	 * @default true
 	 */
 	selfClose?: boolean;
-	/**
-	 * The source text the AST was parsed from. Only needed when the AST did not come straight
-	 * from `parse()`, for example after `structuredClone()` or a trip through a worker.
-	 */
-	source?: string;
 }
 
 type Node = Record<string, any>;
@@ -70,20 +64,20 @@ const VOID_ELEMENTS = new Set([
  * @throws A `TypeError` if `ast` is not the root returned by `parse()` or holds a cycle, such as
  * `parent` links. An `Error` if `ast` comes from a parse with errors (`parse()` then returns a
  * placeholder tree); if the output would not parse back to the same AST, for example because a
- * JavaScript node was edited or a text node contains `<` or `{`; or if the AST contains JavaScript
- * and its source text is unknown (pass `options.source`).
+ * JavaScript node was edited or a text node contains `<` or `{`.
  *
  * @example
  * ```js
  * import { parse } from '@astrojs/compiler-rs';
  * import { serialize } from '@astrojs/compiler-rs/utils';
  *
- * const { ast } = parse('<h1 class="title">Hello {name}!</h1>');
+ * const source = '<h1 class="title">Hello {name}!</h1>';
+ * const { ast } = parse(source);
  * ast.body[0].openingElement.name.name = 'h2';
- * serialize(ast); // '<h2 class="title">Hello {name}!</h2>'
+ * serialize(ast, source); // '<h2 class="title">Hello {name}!</h2>'
  * ```
  */
-export function serialize(ast: Node, options: SerializeOptions = {}): string {
+export function serialize(ast: Node, source: string, options: SerializeOptions = {}): string {
 	if (ast === null || typeof ast !== 'object') {
 		throw new TypeError(
 			`serialize() expects the AstroRoot returned by parse(), got ${ast === null ? 'null' : typeof ast}`,
@@ -94,10 +88,7 @@ export function serialize(ast: Node, options: SerializeOptions = {}): string {
 			`serialize() expects the AstroRoot returned by parse(), not a "${ast.type ?? ''}" node`,
 		);
 	}
-	const info = parseInfoOf(ast);
-	if (info?.hasErrors) throw parseErrorsError();
 	assertAcyclic(ast);
-	const source = options.source ?? info?.source;
 	const output = new Printer(source, options.selfClose ?? true).root(ast);
 
 	const reparsed = parseAstroSync(output);
@@ -115,9 +106,7 @@ export function serialize(ast: Node, options: SerializeOptions = {}): string {
 }
 
 /**
- * `parse()` returns a placeholder tree (a zero-width `<this />`) for source with errors, so its
- * diagnostics are the signal. A tree that lost them, for example through `structuredClone()`, is
- * still caught by the placeholder's zero-width span.
+ * `parse()` returns a placeholder tree (a zero-width `<this />`) for source with errors.
  */
 function parseErrorsError(): Error {
 	return new Error(
@@ -173,7 +162,7 @@ class Printer {
 	private stack: Task[] = [];
 
 	constructor(
-		private readonly source: string | undefined,
+		private readonly source: string,
 		private readonly selfClose: boolean,
 	) {}
 
@@ -184,7 +173,7 @@ class Printer {
 		if (fm && fm[1] > fm[0]) {
 			tasks.push({ js: fm, subtree: frontmatter.program });
 			// The parser skips one newline after the closing fence, so copy it, if any, from the source.
-			const newline = /^\r?\n/.exec(this.slice(fm[1], Math.min(fm[1] + 2, this.sourceLength())));
+			const newline = /^\r?\n/.exec(this.source.slice(fm[1], fm[1] + 2));
 			if (newline) tasks.push(newline[0]);
 		}
 		for (const node of array(ast.body)) tasks.push({ node });
@@ -238,7 +227,7 @@ class Printer {
 	private declaration(node: Node): string {
 		const value = strField(node, 'value');
 		const nodeSpan = optSpan(node);
-		if (nodeSpan && this.source !== undefined && nodeSpan[1] <= this.source.length) {
+		if (nodeSpan && nodeSpan[1] <= this.source.length) {
 			const text = this.source.slice(nodeSpan[0], nodeSpan[1]);
 			if (text.startsWith('<!') && !/^<!doctype/i.test(text)) return text;
 		}
@@ -387,14 +376,7 @@ class Printer {
 		return [holeStart, holeEnd];
 	}
 
-	private sourceLength(): number {
-		return this.source?.length ?? 0;
-	}
-
 	private slice(start: number, end: number): string {
-		if (this.source === undefined) {
-			throw new Error('serialize() needs the source text for JavaScript: pass { source }');
-		}
 		if (start > end || end > this.source.length) {
 			throw new Error(`serialize() found a span ${start}..${end} outside the source`);
 		}

@@ -30,7 +30,7 @@ let content = "Testing 123";
 `;
 
 function roundTrip(input: string, options?: SerializeOptions): string {
-	return serialize(parse(input).ast, options);
+	return serialize(parse(input).ast, input, options);
 }
 
 function hasErrors(input: string): boolean {
@@ -47,13 +47,14 @@ function withoutSpans(ast: unknown): string {
 describe('serialize', () => {
 	it('round-trips the fixture', async () => {
 		const { ast } = await parseAsync(FIXTURE);
-		assert.equal(serialize(ast), FIXTURE);
+		assert.equal(serialize(ast, FIXTURE), FIXTURE);
 	});
 
 	it('self-closes elements', () => {
-		const { ast } = parse('<div />');
-		assert.equal(serialize(ast, { selfClose: false }), '<div></div>');
-		assert.equal(serialize(ast), '<div />');
+		const source = '<div />';
+		const { ast } = parse(source);
+		assert.equal(serialize(ast, source, { selfClose: false }), '<div></div>');
+		assert.equal(serialize(ast, source), '<div />');
 	});
 
 	it('keeps raw attribute quoting', () => {
@@ -122,13 +123,15 @@ describe('serialize/forms', () => {
 
 describe('serialize/edits', () => {
 	it('renames an element', () => {
-		const { ast } = parse('<div class="a">{x}</div>');
+		const source = '<div class="a">{x}</div>';
+		const { ast } = parse(source);
 		ast.body[0].openingElement.name.name = 'section';
-		assert.equal(serialize(ast), '<section class="a">{x}</section>');
+		assert.equal(serialize(ast, source), '<section class="a">{x}</section>');
 	});
 
 	it('adds, removes and reorders attributes', () => {
-		const { ast } = parse('<a href="/" {...rest} title=\'t\' />');
+		const source = '<a href="/" {...rest} title=\'t\' />';
+		const { ast } = parse(source);
 		const attributes = ast.body[0].openingElement.attributes;
 		attributes.reverse();
 		attributes.splice(1, 1);
@@ -137,106 +140,118 @@ describe('serialize/edits', () => {
 			name: { type: 'JSXIdentifier', name: 'data-new' },
 			value: { type: 'Literal', value: 'yes' },
 		});
-		assert.equal(serialize(ast), '<a title=\'t\' href="/" data-new="yes" />');
+		assert.equal(serialize(ast, source), '<a title=\'t\' href="/" data-new="yes" />');
 	});
 
 	it('changes an attribute value and keeps its quotes', () => {
-		const { ast } = parse("<a href='/old' un=quote />");
+		const source = "<a href='/old' un=quote />";
+		const { ast } = parse(source);
 		const [href, un] = ast.body[0].openingElement.attributes;
 		href.value.value = '/new';
 		un.value.value = 'two words';
-		assert.equal(serialize(ast), `<a href='/new' un="two words" />`);
+		assert.equal(serialize(ast, source), `<a href='/new' un="two words" />`);
 	});
 
 	it('changes text', () => {
-		const { ast } = parse('<p>old {x}</p>');
+		const source = '<p>old {x}</p>';
+		const { ast } = parse(source);
 		ast.body[0].children[0].value = 'new ';
-		assert.equal(serialize(ast), '<p>new {x}</p>');
+		assert.equal(serialize(ast, source), '<p>new {x}</p>');
 	});
 
 	it('removes a child', () => {
-		const { ast } = parse('<p><b>{a}</b><i>{b}</i></p>');
+		const source = '<p><b>{a}</b><i>{b}</i></p>';
+		const { ast } = parse(source);
 		ast.body[0].children.splice(0, 1);
-		assert.equal(serialize(ast), '<p><i>{b}</i></p>');
+		assert.equal(serialize(ast, source), '<p><i>{b}</i></p>');
 	});
 
 	it('removes an element between text nodes', () => {
-		const { ast } = parse('<div>\n  <a />\n  <b />\n</div><p>a<br>b</p>');
+		const source = '<div>\n  <a />\n  <b />\n</div><p>a<br>b</p>';
+		const { ast } = parse(source);
 		ast.body[0].children.splice(1, 1);
 		ast.body[1].children.splice(1, 1);
-		assert.equal(serialize(ast), '<div>\n  \n  <b />\n</div><p>ab</p>');
+		assert.equal(serialize(ast, source), '<div>\n  \n  <b />\n</div><p>ab</p>');
 	});
 
 	it('adds text next to a text node', () => {
-		const { ast } = parse('<p>a</p>');
+		const source = '<p>a</p>';
+		const { ast } = parse(source);
 		ast.body[0].children.push({ type: 'JSXText', value: 'b' });
-		assert.equal(serialize(ast), '<p>ab</p>');
+		assert.equal(serialize(ast, source), '<p>ab</p>');
 	});
 
 	it('adds and removes children of an implicit fragment', () => {
-		const { ast } = parse('{ok && <a /><b />}');
+		const source = '{ok && <a /><b />}';
+		const { ast } = parse(source);
 		ast.body[0].expression.right.children.push({
 			type: 'JSXElement',
 			openingElement: { type: 'JSXOpeningElement', name: { type: 'JSXIdentifier', name: 'c' } },
 			children: [],
 		});
-		assert.equal(serialize(ast), '{ok && <a /><b /><c />}');
+		assert.equal(serialize(ast, source), '{ok && <a /><b /><c />}');
 
 		const list = '{\n  <li>a</li>\n  <li>b</li>\n  <li>c</li>\n}';
 		const first = parse(list);
 		first.ast.body[0].expression.children.splice(0, 2);
-		assert.equal(serialize(first.ast), '{\n  <li>b</li>\n  <li>c</li>\n}');
+		assert.equal(serialize(first.ast, list), '{\n  <li>b</li>\n  <li>c</li>\n}');
 		const last = parse(list);
 		last.ast.body[0].expression.children.splice(3, 2);
-		assert.equal(serialize(last.ast), '{\n  <li>a</li>\n  <li>b</li>\n}');
+		assert.equal(serialize(last.ast, list), '{\n  <li>a</li>\n  <li>b</li>\n}');
 	});
 
 	it('moves a parsed element into an implicit fragment', () => {
-		const { ast } = parse('<i />{ok && <a /><b />}');
+		const source = '<i />{ok && <a /><b />}';
+		const { ast } = parse(source);
 		const element = ast.body.shift();
 		ast.body[0].expression.right.children.push(element);
-		assert.equal(serialize(ast), '{ok && <a /><b /><i />}');
+		assert.equal(serialize(ast, source), '{ok && <a /><b /><i />}');
 	});
 
 	it('removes the frontmatter when it is deleted or set to null', () => {
 		const input = '---\nconst a = 1;\n---\n<p>x</p>';
 		const deleted = parse(input).ast;
 		delete deleted.frontmatter;
-		assert.equal(serialize(deleted), '<p>x</p>');
+		assert.equal(serialize(deleted, input), '<p>x</p>');
 		const nulled = parse(input).ast;
 		nulled.frontmatter = null;
-		assert.equal(serialize(nulled), '<p>x</p>');
+		assert.equal(serialize(nulled, input), '<p>x</p>');
 	});
 
 	it('ignores properties the parser does not produce', () => {
-		const { ast } = parse('<p>{a}</p>');
+		const source = '<p>{a}</p>';
+		const { ast } = parse(source);
 		ast.body[0].data = { visited: true };
 		ast.body[0].children[0].expression.data = { visited: true };
-		assert.equal(serialize(ast), '<p>{a}</p>');
+		assert.equal(serialize(ast, source), '<p>{a}</p>');
 	});
 
 	it('prints a subtree used twice', () => {
-		const { ast } = parse('<p>{a}</p>');
+		const source = '<p>{a}</p>';
+		const { ast } = parse(source);
 		ast.body.push(ast.body[0]);
-		assert.equal(serialize(ast), '<p>{a}</p><p>{a}</p>');
+		assert.equal(serialize(ast, source), '<p>{a}</p><p>{a}</p>');
 	});
 
 	it('moves an expression container', () => {
-		const { ast } = parse('<div>{a}</div><p>{b}</p>');
+		const source = '<div>{a}</div><p>{b}</p>';
+		const { ast } = parse(source);
 		const [div, p] = ast.body;
 		[div.children, p.children] = [p.children, div.children];
-		assert.equal(serialize(ast), '<div>{b}</div><p>{a}</p>');
+		assert.equal(serialize(ast, source), '<div>{b}</div><p>{a}</p>');
 	});
 
 	it('edits markup inside an expression', () => {
-		const { ast } = parse('{items.map((i) => <li>{i}</li>)}');
+		const source = '{items.map((i) => <li>{i}</li>)}';
+		const { ast } = parse(source);
 		const li = ast.body[0].expression.arguments[0].body;
 		li.openingElement.name.name = 'dd';
-		assert.equal(serialize(ast), '{items.map((i) => <dd>{i}</dd>)}');
+		assert.equal(serialize(ast, source), '{items.map((i) => <dd>{i}</dd>)}');
 	});
 
 	it('inserts a hand-built element', () => {
-		const { ast } = parse('<div>{a}</div>');
+		const source = '<div>{a}</div>';
+		const { ast } = parse(source);
 		ast.body[0].children.push({
 			type: 'JSXElement',
 			openingElement: {
@@ -252,10 +267,10 @@ describe('serialize/edits', () => {
 			},
 			children: [{ type: 'JSXText', value: 'new' }],
 		});
-		assert.equal(serialize(ast), '<div>{a}<em class="note">new</em></div>');
+		assert.equal(serialize(ast, source), '<div>{a}<em class="note">new</em></div>');
 	});
 
-	it('prints a hand-built tree without JavaScript and without source', () => {
+	it('prints a hand-built tree without JavaScript', () => {
 		const ast = {
 			type: 'AstroRoot',
 			body: [
@@ -263,51 +278,53 @@ describe('serialize/edits', () => {
 				{ type: 'JSXText', value: '\n' },
 			],
 		};
-		assert.equal(serialize(ast), '<!-- hi -->\n');
+		assert.equal(serialize(ast, ''), '<!-- hi -->\n');
 	});
 });
 
 describe('serialize/failures', () => {
 	it('rejects an edited JavaScript node', () => {
-		const { ast } = parse('<p>{a}</p>');
+		const source = '<p>{a}</p>';
+		const { ast } = parse(source);
 		ast.body[0].children[0].expression.name = 'b';
 		assert.throws(
-			() => serialize(ast),
+			() => serialize(ast, source),
 			/parses differently at `body\[0\]\.children\[0\]\.expression\.name` \(AST: "b", output: "a"\)\. This happens when a JavaScript node was edited or created/,
 		);
 	});
 
 	it('rejects text that parses as markup', () => {
-		const { ast } = parse('<p>x</p>');
+		const source = '<p>x</p>';
+		const { ast } = parse(source);
 		ast.body[0].children[0].value = 'a {b}';
-		assert.throws(() => serialize(ast), /serialize\(\)/);
+		assert.throws(() => serialize(ast, source), /serialize\(\)/);
 	});
 
 	it('rejects a comment containing -->', () => {
-		const { ast } = parse('<!-- x -->');
+		const source = '<!-- x -->';
+		const { ast } = parse(source);
 		ast.body[0].value = ' a --> b ';
-		assert.throws(() => serialize(ast), /parses differently at `body/);
-	});
-
-	it('needs the source for JavaScript in a cloned tree', () => {
-		const input = '<p>{a}</p>';
-		const ast = structuredClone(parse(input).ast);
-		assert.throws(() => serialize(ast), /needs the source text for JavaScript: pass \{ source \}/);
-		assert.equal(serialize(ast, { source: input }), input);
+		assert.throws(() => serialize(ast, source), /parses differently at `body/);
 	});
 
 	it('rejects an edited raw of a JavaScript literal', () => {
-		const { ast } = parse('---\nimport a from "./a";\n---\n<p t={"x"} />');
+		const source = '---\nimport a from "./a";\n---\n<p t={"x"} />';
+		const { ast } = parse(source);
 		ast.frontmatter.program.body[0].source.raw = '"./b"';
-		assert.throws(() => serialize(ast), /parses differently at `frontmatter\.program/);
-		const other = parse('<p t={"x"} />');
+		assert.throws(() => serialize(ast, source), /parses differently at `frontmatter\.program/);
+		const otherSource = '<p t={"x"} />';
+		const other = parse(otherSource);
 		other.ast.body[0].openingElement.attributes[0].value.expression.raw = '"y"';
-		assert.throws(() => serialize(other.ast), /parses differently at `body\[0\]\.openingElement/);
+		assert.throws(
+			() => serialize(other.ast, otherSource),
+			/parses differently at `body\[0\]\.openingElement/,
+		);
 	});
 
 	it('rejects a node that is not the root', () => {
-		const { ast } = parse('<p>x</p>');
-		assert.throws(() => serialize(ast.body[0]), {
+		const source = '<p>x</p>';
+		const { ast } = parse(source);
+		assert.throws(() => serialize(ast.body[0], source), {
 			name: 'TypeError',
 			message: /expects the AstroRoot returned by parse\(\), not a "JSXElement" node/,
 		});
@@ -316,16 +333,17 @@ describe('serialize/failures', () => {
 	it('rejects undefined', () => {
 		// A mistyped property, such as `result.tree` for `result.ast`.
 		const missing = parse('<p>x</p>').ast.missing;
-		assert.throws(() => serialize(missing), {
+		assert.throws(() => serialize(missing, ''), {
 			name: 'TypeError',
 			message: /expects the AstroRoot returned by parse\(\), got undefined/,
 		});
 	});
 
 	it('rejects circular parent links', () => {
-		const { ast } = parse('<p>x</p>');
+		const source = '<p>x</p>';
+		const { ast } = parse(source);
 		ast.body[0].parent = ast;
-		assert.throws(() => serialize(ast), {
+		assert.throws(() => serialize(ast, source), {
 			name: 'TypeError',
 			message: /circular reference at `body\[0\]\.parent`/,
 		});
@@ -335,35 +353,35 @@ describe('serialize/failures', () => {
 		const input = '<ul><li>a<li>b</ul>';
 		const result = parse(input);
 		assert.ok(result.diagnostics.some((d) => d.severity === 'error'));
-		assert.throws(() => serialize(result.ast), /cannot print the AST of a parse with errors/);
-		// A clone has no diagnostics attached; the placeholder's zero-width span still shows it.
-		const clone = structuredClone(result.ast);
 		assert.throws(
-			() => serialize(clone, { source: input }),
+			() => serialize(result.ast, input),
 			/cannot print the AST of a parse with errors/,
 		);
 	});
 
 	it('rejects new markup in place of markup inside an expression', () => {
-		const { ast } = parse('{ok && <a />}');
+		const source = '{ok && <a />}';
+		const { ast } = parse(source);
 		ast.body[0].expression.right = {
 			type: 'JSXElement',
 			openingElement: { type: 'JSXOpeningElement', name: { type: 'JSXIdentifier', name: 'b' } },
 			children: [],
 		};
-		assert.throws(() => serialize(ast), /edited in place, but not replaced by a new node/);
+		assert.throws(() => serialize(ast, source), /edited in place, but not replaced by a new node/);
 	});
 
 	it('rejects an attribute value with both quote characters', () => {
-		const { ast } = parse('<p t="x" />');
+		const source = '<p t="x" />';
+		const { ast } = parse(source);
 		ast.body[0].openingElement.attributes[0].value.value = `"it's"`;
-		assert.throws(() => serialize(ast), /contains both " and '/);
+		assert.throws(() => serialize(ast, source), /contains both " and '/);
 	});
 
 	it('rejects an unknown node type', () => {
-		const { ast } = parse('<p />');
+		const source = '<p />';
+		const { ast } = parse(source);
 		ast.body.push({ type: 'Unknown' });
-		assert.throws(() => serialize(ast), /cannot print a node of type "Unknown"/);
+		assert.throws(() => serialize(ast, source), /cannot print a node of type "Unknown"/);
 	});
 });
 
@@ -385,11 +403,11 @@ describe('serialize/properties', () => {
 	it(`holds for ${PROPERTY_INPUTS.length} inputs`, () => {
 		for (const input of PROPERTY_INPUTS) {
 			const { ast } = parse(input);
-			const output = serialize(ast);
+			const output = serialize(ast, input);
 			assert.equal(hasErrors(output), false, `output does not parse:\n${output}`);
 			const reparsed = parse(output).ast;
 			assert.equal(withoutSpans(reparsed), withoutSpans(ast), `tree differs:\n${output}`);
-			assert.equal(serialize(reparsed), output, `not idempotent:\n${output}`);
+			assert.equal(serialize(reparsed, output), output, `not idempotent:\n${output}`);
 		}
 	});
 });
