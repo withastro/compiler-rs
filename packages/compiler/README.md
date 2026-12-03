@@ -37,7 +37,7 @@ console.log(JSON.stringify(result.ast, null, 2));
 
 #### Print an AST back to `.astro`
 
-`serialize` prints an AST from `parse`, or any node in it, back to source. Markup is printed from the AST, so it can be edited. JavaScript is copied from `source`, so it can be moved or removed, but edits to it are not printed. The output is not validated; `parse` it to check.
+`serialize` prints an AST from `parse`, or any node in it, back to source. Everything is printed from the AST, so any node can be edited, but the original formatting is not kept: JavaScript is reformatted, and comments between attributes are dropped. The output is not validated; `parse` it to check.
 
 ```js
 import { parse } from "@astrojs/compiler-rs";
@@ -46,7 +46,7 @@ import { serialize } from "@astrojs/compiler-rs/utils";
 const { ast } = parse(source);
 ast.body[0].openingElement.attributes.pop();
 
-const code = serialize(ast, source);
+const code = serialize(ast);
 ```
 
 ## Contributing

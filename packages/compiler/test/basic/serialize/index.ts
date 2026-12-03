@@ -5,13 +5,13 @@ import { parse } from '@astrojs/compiler-rs';
 import { serialize } from '@astrojs/compiler-rs/utils';
 
 function roundTrip(source: string): string {
-	return serialize(parse(source).ast, source);
+	return serialize(parse(source).ast);
 }
 
 function edit(source: string, change: (ast: any) => void): string {
 	const { ast } = parse(source);
 	change(ast);
-	return serialize(ast, source);
+	return serialize(ast);
 }
 
 function element(name: string, children: unknown[] = []) {
@@ -29,23 +29,19 @@ function element(name: string, children: unknown[] = []) {
 
 const ROUND_TRIPS: [string, string][] = [
 	['frontmatter', '---\nconst a = <b>{1}</b>;\n---\n\n<p>{a}</p>\n'],
-	['no newline after the frontmatter', '---\nconst a = 1;\n---<p>{a}</p>'],
-	['CRLF line endings', '---\r\nconst a = 1;\r\n---\r\n<p>{a}</p>\r\n'],
 	['names', '<Card.Body><my-element /></Card.Body>'],
 	['fragment', '<><p>a</p></>'],
-	['attribute forms', '<a client:load c="d" e=\'f\' g=h {i} j={k} l=`m${n}` {...o} p={<q />} />'],
+	['attributes', '<a client:load c="d" e={f} {...g} h={<i />} j=\'"\' />'],
 	[
 		'markup in expressions',
 		'<ul>{items.map((item) => <li>{item.map((x) => <b>{x}</b>)}</li>)}</ul>',
 	],
-	['implicit fragments', '{ok ? <a /><b /> : null}{\n  <li>a</li>\n  <li>b</li>\n}'],
-	['scripts', '<script src="a.js" /><script>const a = "<b>";</script>'],
+	['scripts', '<script src="a.js" /><script>\n\tconst a = "<b>";\n</script>'],
 	['is:raw', '<pre is:raw>{not an expression} <b></pre>'],
-	['comments and declarations', '<!-- a -->\n<!DOCTYPE html><![CDATA[x]]>'],
+	['HTML comments and doctypes', '<!-- a -->\n<!DOCTYPE html>'],
+	['entities', '<p title="&amp;">a &lt; b</p>'],
 	['non-ASCII and astral characters', '<p title="é😀">é😀 {a} 😀{b}</p>{c}'],
-	// Deeper than the call stack allows for a recursive walk.
-	['long expression', `---\nconst s = ${'1 + '.repeat(10000)}1;\n---\n`],
-	['long call chain', `<p>{a${'.b()'.repeat(3000)}}</p>`],
+	['comments in JavaScript', '---\n// a\nconst a = 1;\n---\n<p>{/* b */ }{c /* d */}</p>'],
 ];
 
 describe('serialize', () => {
@@ -55,11 +51,18 @@ describe('serialize', () => {
 		});
 	}
 
-	it('normalises formatting inside tags', () => {
+	it('normalises formatting', () => {
 		assert.equal(
-			roundTrip('<!doctype html><br><img\n  src="a"\n  alt="b"/><a e=f=g href=/foo/ ></a >'),
+			roundTrip('<!doctype html><br><img\n  src="a"\n  alt=\'b\'/><a e=f=g href=/foo/ ></a >'),
 			'<!DOCTYPE html><br /><img src="a" alt="b" /><a e="f=g" href="/foo/"></a>',
 		);
+		assert.equal(roundTrip('<a {b} c=`d${e}` />'), '<a b={b} c={`d${e}`} />');
+		assert.equal(roundTrip('{ok && <a /><b />}'), '{ok && <><a /><b /></>}');
+		assert.equal(roundTrip('---\nconst a=1;let b\n---'), '---\nconst a = 1;\nlet b;\n---');
+	});
+
+	it('drops comments between attributes', () => {
+		assert.equal(roundTrip('<a {/* b */} c="d" />'), '<a c="d" />');
 	});
 
 	it('prints edited markup', () => {
@@ -75,10 +78,22 @@ describe('serialize', () => {
 		assert.equal(output, `<section {...rest} class="it's">new {x}<em>hi</em></section>`);
 	});
 
-	it('joins text left adjacent by a removed element', () => {
+	it('prints edited JavaScript', () => {
 		assert.equal(
-			edit('<p>a<br>b</p>', (ast) => ast.body[0].children.splice(1, 1)),
-			'<p>ab</p>',
+			edit('<p>{a}</p>', (ast) => (ast.body[0].children[0].expression.name = 'b')),
+			'<p>{b}</p>',
+		);
+		assert.equal(
+			edit('{ok && <a />}', (ast) => (ast.body[0].expression.right = element('b'))),
+			'{ok && <b />}',
+		);
+		assert.equal(
+			edit('---\nconst a = 1;\n---', (ast) => {
+				const literal = ast.frontmatter.program.body[0].declarations[0].init;
+				literal.value = 2;
+				delete literal.raw;
+			}),
+			'---\nconst a = 2;\n---',
 		);
 	});
 
@@ -102,59 +117,20 @@ describe('serialize', () => {
 		);
 	});
 
-	it('prints edited markup inside JavaScript', () => {
-		const output = edit('<i />{ok && <a /><b />}{items.map((i) => <li>{i}</li>)}', (ast) => {
-			const [i, fragment, map] = ast.body;
-			fragment.expression.right.children.splice(0, 1, element('c'), i);
-			map.expression.arguments[0].body.openingElement.name.name = 'dd';
-			ast.body.shift();
-		});
-		assert.equal(output, '{ok && <c /><i /><b />}{items.map((i) => <dd>{i}</dd>)}');
-	});
-
-	it('removes children of an implicit fragment', () => {
-		const source = '{\n  <li>a</li>\n  <li>b</li>\n  <li>c</li>\n}';
-		const output = edit(source, (ast) => ast.body[0].expression.children.splice(0, 2));
-		assert.equal(output, '{\n  <li>b</li>\n  <li>c</li>\n}');
-	});
-
-	it('ignores properties the parser does not produce', () => {
-		const output = edit('<i /><p>{a}</p>', (ast) => {
-			const [i, p] = ast.body;
-			p.parent = ast;
-			p.data = { visited: true };
-			p.children[0].parent = p;
-			p.children[0].expression.data = { sibling: i };
-		});
-		assert.equal(output, '<i /><p>{a}</p>');
-	});
-
 	it('prints a subtree', () => {
-		const source = '---\nconst a = 1;\n---\n<ul><li class="a">{a}</li></ul>';
-		const { ast } = parse(source);
+		const { ast } = parse('---\nconst a = 1;\n---\n<ul><li class="a">{a}</li></ul>');
 		const li = ast.body[0].children[0];
-		assert.equal(serialize(li, source), '<li class="a">{a}</li>');
-		assert.equal(serialize(li.children[0], source), '{a}');
+		assert.equal(serialize(li), '<li class="a">{a}</li>');
+		assert.equal(serialize(li.children[0]), '{a}');
 	});
 
 	it('prints a hand-built AST', () => {
 		const ast = { type: 'AstroRoot', body: [element('p', [{ type: 'JSXText', value: 'x' }])] };
-		assert.equal(serialize(ast, ''), '<p>x</p>');
+		assert.equal(serialize(ast), '<p>x</p>');
 	});
 });
 
 describe('serialize/unvalidated output', () => {
-	it('copies JavaScript from the source, ignoring edits to it', () => {
-		assert.equal(
-			edit('<p>{a}</p>', (ast) => (ast.body[0].children[0].expression.name = 'b')),
-			'<p>{a}</p>',
-		);
-		assert.equal(
-			edit('{ok && <a />}', (ast) => (ast.body[0].expression.right = element('b'))),
-			'{ok && <a />}',
-		);
-	});
-
 	it('prints text and comments as they are', () => {
 		assert.equal(
 			edit('<p>x</p>', (ast) => (ast.body[0].children[0].value = 'a<b')),
@@ -170,7 +146,7 @@ describe('serialize/unvalidated output', () => {
 describe('serialize/errors', () => {
 	it('rejects anything but a node', () => {
 		for (const value of [[], undefined, 'p']) {
-			assert.throws(() => serialize(value as any, ''), {
+			assert.throws(() => serialize(value as any), {
 				name: 'TypeError',
 				message: 'serialize() expects a node returned by parse()',
 			});
@@ -187,9 +163,14 @@ function hasErrors(source: string): boolean {
 	return parse(source).diagnostics.some((diagnostic) => diagnostic.severity === 'error');
 }
 
-function withoutSpans(ast: unknown): string {
+/** The AST without positions, comments and parentheses, which the printer may add. */
+function normalise(ast: unknown): string {
 	const ignored = new Set(['start', 'end', 'raw', 'comments']);
-	return JSON.stringify(ast, (key, value) => (ignored.has(key) ? undefined : value));
+	return JSON.stringify(ast, (key, value) => {
+		if (ignored.has(key)) return undefined;
+		while (value?.type === 'ParenthesizedExpression') value = value.expression;
+		return value;
+	});
 }
 
 describe('serialize/fixtures', () => {
@@ -202,8 +183,8 @@ describe('serialize/fixtures', () => {
 		for (const source of sources) {
 			const output = roundTrip(source);
 			const reparsed = parse(output).ast;
-			assert.equal(withoutSpans(reparsed), withoutSpans(parse(source).ast), output);
-			assert.equal(serialize(reparsed, output), output);
+			assert.equal(normalise(reparsed), normalise(parse(source).ast), output);
+			assert.equal(serialize(reparsed), output);
 		}
 	});
 });

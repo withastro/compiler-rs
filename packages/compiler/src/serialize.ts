@@ -1,154 +1,151 @@
-type Node = Record<string, any>;
+import { type Context, print, type Visitors } from 'esrap';
+import tsx from 'esrap/languages/tsx';
+
+type Node = { type: string; [key: string]: any };
+type Comment = { type: 'Line' | 'Block'; value: string; start: number; end: number };
 
 /**
- * Prints a node returned by `parse(source)`, usually the root, back to `.astro` source.
+ * Prints a node returned by `parse()`, usually the root, back to `.astro` source.
  *
- * Markup (elements, attributes, text, comments, doctypes) is printed from the AST, so it can be
- * edited, added, moved or removed. JavaScript (frontmatter, expressions, spread attributes and
- * `<script>` content) is copied from `source` by span, so it can be moved or removed, but edits to
- * it are not printed. Formatting inside tags is normalised: single spaces between attributes,
- * ` />` for self-closing tags and `<!DOCTYPE value>` for doctypes.
+ * The output is printed from the AST alone, so edits to any node are reflected, but formatting is
+ * not preserved: JavaScript is reformatted, attributes are separated by single spaces, and
+ * shorthand attributes and implicit fragments are printed in their long form. A literal's `raw`
+ * takes precedence over its `value`, so remove `raw` when changing `value`.
+ *
+ * When printing the root, comments in the frontmatter, scripts and expressions are kept.
+ * Comments between attributes are dropped.
  *
  * The output is not validated: call `parse()` on it to check that it parses as intended.
  */
-export function serialize(node: Node, source: string): string {
+export function serialize(node: Node): string {
 	if (typeof node?.type !== 'string') {
 		throw new TypeError('serialize() expects a node returned by parse()');
 	}
 
-	function print(node: Node): string {
-		switch (node.type) {
-			case 'AstroRoot':
-				return printFrontmatter(node.frontmatter) + printAll(node.body);
-			case 'JSXElement':
-				return printElement(node);
-			case 'JSXFragment':
-				if (isImplicitFragment(node)) return printAll(node.children);
-				return `<>${printAll(node.children)}</>`;
-			case 'JSXText':
-				return node.value;
-			case 'AstroComment':
-				return `<!--${node.value}-->`;
-			case 'AstroDoctype':
-				return printDoctype(node);
-			case 'AstroScript':
-				return printJavaScript(node.program);
-			case 'JSXExpressionContainer':
-			case 'JSXSpreadChild':
-				return printJavaScript(node);
-			default:
-				throw new Error(`serialize() cannot print a node of type "${node.type}"`);
+	const { leading, trailing } = attachComments(node.type === 'AstroRoot' ? node : undefined);
+	const visitors = {
+		...tsx({
+			getLeadingComments: (node) => leading.get(node),
+			getTrailingComments: (node) => trailing.get(node),
+		}),
+		...astroVisitors,
+	} as Visitors;
+	return print(node, visitors).code;
+}
+
+const astroVisitors: Record<string, (node: Node, context: Context) => void> = {
+	AstroRoot(node, context) {
+		if (node.frontmatter) context.visit(node.frontmatter);
+		for (const child of node.body) context.visit(child);
+	},
+	AstroFrontmatter(node, context) {
+		// The parser represents a missing frontmatter as an empty one at offset 0.
+		if (node.end <= node.start) return;
+		context.write('---');
+		context.newline();
+		context.visit(node.program);
+		context.newline();
+		context.write('---');
+		context.newline();
+	},
+	AstroScript(node, context) {
+		if (node.program.body.length === 0) return context.visit(node.program);
+		// Put the code on its own lines, with `</script>` back at the element's indentation.
+		context.newline();
+		context.visit(node.program);
+		context.dedent();
+		context.newline();
+		context.indent();
+	},
+	AstroDoctype(node, context) {
+		context.write(`<!DOCTYPE ${node.value}>`);
+	},
+	AstroComment(node, context) {
+		context.write(`<!--${node.value}-->`);
+	},
+	JSXElement(node, context) {
+		// Close with the opening name, so renaming a tag or building one only needs `openingElement`.
+		const { openingElement, children } = node;
+		context.visit(openingElement);
+		if (openingElement.selfClosing) return;
+		context.indent();
+		for (const child of children) context.visit(child);
+		context.dedent();
+		context.write('</');
+		context.visit(openingElement.name);
+		context.write('>');
+	},
+	JSXText(node, context) {
+		// Astro does not decode entities, so `value` is the text as written.
+		context.write(node.value);
+	},
+	JSXAttribute(node, context) {
+		context.visit(node.name);
+		if (node.value?.type === 'Literal') {
+			const quote = node.value.value.includes('"') ? "'" : '"';
+			context.write(`=${quote}${node.value.value}${quote}`);
+		} else if (node.value) {
+			context.write('=');
+			context.visit(node.value);
 		}
-	}
+	},
+};
 
-	function printAll(nodes: Node[]): string {
-		return nodes.map(print).join('');
-	}
-
-	function printFrontmatter(frontmatter: Node | null | undefined): string {
-		if (!frontmatter || frontmatter.end <= frontmatter.start) return '';
-		// The parser skips one newline after the closing fence.
-		const { end } = frontmatter;
-		const newline = /^\r?\n/.exec(source.slice(end, end + 2))?.[0] ?? '';
-		return printJavaScript(frontmatter) + newline;
-	}
-
-	function printDoctype(node: Node): string {
-		// The parser stores any `<!...>` as a doctype, so copy the ones that are not.
-		const text = node.end > node.start ? source.slice(node.start, node.end) : '';
-		if (text && !/^<!doctype/i.test(text)) return text;
-		return `<!DOCTYPE ${node.value}>`;
-	}
-
-	function printElement({ openingElement, children }: Node): string {
-		const name = printName(openingElement.name);
-		const attributes = openingElement.attributes.map(
-			(attribute: Node) => ` ${printAttribute(attribute)}`,
-		);
-		if (openingElement.selfClosing) return `<${name}${attributes.join('')} />`;
-		return `<${name}${attributes.join('')}>${printAll(children)}</${name}>`;
-	}
-
-	function printAttribute(attribute: Node): string {
-		if (attribute.type === 'JSXSpreadAttribute') return printJavaScript(attribute);
-
-		const { value } = attribute;
-		// The shorthand `{name}` is parsed as `name={name}`, with the value spanning the attribute.
-		const isShorthand = value?.type === 'JSXExpressionContainer' && value.start === attribute.start;
-		if (isShorthand) return printJavaScript(value);
-
-		const name = printName(attribute.name);
-		if (value == null) return name;
-		if (value.type === 'Literal') return `${name}=${printAttributeValue(value)}`;
-		if (value.type === 'JSXExpressionContainer') return `${name}=${printJavaScript(value)}`;
-		return `${name}=${print(value)}`;
-	}
-
-	/** Copies `node` from the source, printing the markup inside it from the AST. */
-	function printJavaScript(node: Node): string {
-		let output = '';
-		let offset = node.start;
-		for (const markup of findMarkup(node)) {
-			if (markup.start < offset) continue;
-			output += source.slice(offset, markup.start) + print(markup);
-			offset = markup.end;
-		}
-		return output + source.slice(offset, node.end);
-	}
-
-	return print(node);
-}
-
-function printAttributeValue(literal: Node): string {
-	const { value, raw } = literal;
-	const canBeUnquoted =
-		raw === null && value !== '' && !value.endsWith('/') && !/[\s"'`=<>{}]/.test(value);
-	if (canBeUnquoted) return value;
-
-	let quote = raw?.startsWith("'") ? "'" : '"';
-	if (value.includes(quote)) quote = quote === '"' ? "'" : '"';
-	return quote + value + quote;
-}
-
-function printName(name: Node): string {
-	switch (name.type) {
-		case 'JSXIdentifier':
-			return name.name;
-		case 'JSXNamespacedName':
-			return `${printName(name.namespace)}:${printName(name.name)}`;
-		case 'JSXMemberExpression':
-			return `${printName(name.object)}.${printName(name.property)}`;
-		default:
-			throw new Error(`serialize() cannot print a name of type "${name.type}"`);
-	}
-}
+/** Node types that contain JavaScript, and so can contain comments, inside markup. */
+const JAVASCRIPT_IN_MARKUP = new Set([
+	'AstroFrontmatter',
+	'AstroScript',
+	'JSXExpressionContainer',
+	'JSXEmptyExpression',
+	'JSXSpreadAttribute',
+	'JSXSpreadChild',
+]);
 
 /**
- * Finds the outermost elements and fragments inside the JavaScript `node`, in source order.
- * Markup outside its span is reachable only through properties added after parsing (such as a
- * walker's `parent` or `data`) and is ignored.
+ * Attaches each comment to the node it precedes, or else to the node it follows, among the
+ * children of the innermost node containing it. Comments in markup, such as between attributes,
+ * would print as text and are dropped.
  */
-function findMarkup(node: Node): Node[] {
-	const found: Node[] = [];
-	const visited = new Set<unknown>();
-	// A stack rather than recursion: JavaScript can nest deeper than the call stack allows.
-	const stack: unknown[] = Object.values(node);
-	while (stack.length > 0) {
-		const value = stack.pop();
-		if (value === null || typeof value !== 'object' || visited.has(value)) continue;
-		visited.add(value);
-
-		const child = value as Node;
-		if (child.type !== 'JSXElement' && child.type !== 'JSXFragment') {
-			stack.push(...Object.values(child));
-		} else if (node.start <= child.start && child.end <= node.end) {
-			found.push(child);
+function attachComments(root: Node | undefined) {
+	const leading = new Map<Node, Comment[]>();
+	const trailing = new Map<Node, Comment[]>();
+	for (const comment of (root?.comments ?? []) as Comment[]) {
+		let parent = root as Node;
+		let children = childNodes(parent);
+		for (;;) {
+			const container = children.find(
+				(child) => child.start <= comment.start && comment.end <= child.end,
+			);
+			if (!container) break;
+			parent = container;
+			children = childNodes(container);
 		}
+
+		const isMarkup = /^(JSX|Astro)/.test(parent.type) && !JAVASCRIPT_IN_MARKUP.has(parent.type);
+		if (isMarkup) continue;
+
+		const next = children.find((child) => comment.end <= child.start);
+		const previous = children.filter((child) => child.end <= comment.start).pop();
+		if (next) add(leading, next, comment);
+		else if (previous) add(trailing, previous, comment);
+		else add(leading, parent, comment);
 	}
-	return found.sort((a, b) => a.start - b.start || b.end - a.end);
+	return { leading, trailing };
 }
 
-/** Sibling tags in an expression are wrapped in a fragment with a zero-width `<>`. */
-function isImplicitFragment(node: Node): boolean {
-	return node.type === 'JSXFragment' && node.openingFragment.start === node.openingFragment.end;
+function childNodes(node: Node): Node[] {
+	const children: Node[] = [];
+	for (const [key, value] of Object.entries(node)) {
+		if (key === 'comments') continue;
+		for (const child of Array.isArray(value) ? value : [value]) {
+			if (typeof child?.type === 'string' && typeof child.start === 'number') children.push(child);
+		}
+	}
+	return children.sort((a, b) => a.start - b.start);
+}
+
+function add(map: Map<Node, Comment[]>, node: Node, comment: Comment) {
+	const comments = map.get(node);
+	if (comments) comments.push(comment);
+	else map.set(node, [comment]);
 }

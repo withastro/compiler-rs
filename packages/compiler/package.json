@@ -36,7 +36,8 @@
     "build": "tsdown && publint"
   },
   "dependencies": {
-    "@astrojs/compiler-binding": "workspace:*"
+    "@astrojs/compiler-binding": "workspace:*",
+    "esrap": "^2.4.2"
   },
   "devDependencies": {
     "@jridgewell/trace-mapping": "^0.3.16",
