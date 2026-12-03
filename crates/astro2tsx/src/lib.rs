@@ -253,7 +253,8 @@ mod tests {
 
         // When the frontmatter does not mention the public component name at
         // all, the default export can safely use it directly.
-        for declaration in ["export * from './other';"] {
+        {
+            let declaration = "export * from './other';";
             let source = format!("---\n{declaration}\n---");
             let result = convert_to_tsx(
                 &source,

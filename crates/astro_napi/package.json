@@ -37,11 +37,11 @@
     "version": "napi version"
   },
   "devDependencies": {
-    "@emnapi/runtime": "1.11.3",
-    "@napi-rs/cli": "3.7.4",
-    "@napi-rs/wasm-runtime": "1.2.4",
+    "@emnapi/runtime": "2.0.0-beta.3",
+    "@napi-rs/cli": "3.11.1",
+    "@napi-rs/wasm-runtime": "1.2.7",
     "@types/node": "^22",
-    "emnapi": "1.11.3"
+    "emnapi": "2.0.0-beta.3"
   },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"

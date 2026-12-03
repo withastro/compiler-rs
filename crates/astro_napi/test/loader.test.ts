@@ -25,6 +25,9 @@ function load(forceWasi: string | undefined, { wasi }: { wasi: boolean }) {
 				join(dir, 'astro.wasi.cjs'),
 				"module.exports = { compileAstroSync: () => 'wasi' };",
 			);
+			// The generated loader also checks that a matching wasm artifact exists
+			// next to `astro.wasi.cjs` before treating it as a usable WASI binding.
+			writeFileSync(join(dir, 'astro.wasm32-wasi.wasm'), '');
 		}
 		const script = `
 			let result;
