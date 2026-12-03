@@ -527,7 +527,9 @@ function requireNative() {
   }
 }
 
-nativeBinding = requireNative()
+if (process.env.NAPI_RS_FORCE_WASI !== 'true' && process.env.NAPI_RS_FORCE_WASI !== 'error') {
+  nativeBinding = requireNative()
+}
 
 // NAPI_RS_FORCE_WASI is a tri-state flag:
 //   unset / any other value → native binding preferred, WASI is only a fallback
@@ -570,6 +572,10 @@ if (!nativeBinding || forceWasi) {
     error.cause = wasiBindingError
     throw error
   }
+}
+
+if (!nativeBinding && process.env.NAPI_RS_FORCE_WASI === 'true') {
+  nativeBinding = requireNative()
 }
 
 if (!nativeBinding && globalThis.process?.versions?.['webcontainer']) {
