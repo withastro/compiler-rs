@@ -32,10 +32,10 @@ export function serialize(node: Node, source: string): string {
 			case 'AstroDoctype':
 				return printDoctype(node);
 			case 'AstroScript':
-				return printJavaScript(node.program.start, node.program.end, node.program);
+				return printJavaScript(node.program);
 			case 'JSXExpressionContainer':
 			case 'JSXSpreadChild':
-				return printBraces(node, node.expression);
+				return printJavaScript(node);
 			default:
 				throw new Error(`serialize() cannot print a node of type "${node.type}"`);
 		}
@@ -47,10 +47,10 @@ export function serialize(node: Node, source: string): string {
 
 	function printFrontmatter(frontmatter: Node | null | undefined): string {
 		if (!frontmatter || frontmatter.end <= frontmatter.start) return '';
-		const { start, end, program } = frontmatter;
 		// The parser skips one newline after the closing fence.
+		const { end } = frontmatter;
 		const newline = /^\r?\n/.exec(source.slice(end, end + 2))?.[0] ?? '';
-		return printJavaScript(start, end, program) + newline;
+		return printJavaScript(frontmatter) + newline;
 	}
 
 	function printDoctype(node: Node): string {
@@ -70,38 +70,30 @@ export function serialize(node: Node, source: string): string {
 	}
 
 	function printAttribute(attribute: Node): string {
-		if (attribute.type === 'JSXSpreadAttribute') return printBraces(attribute, attribute.argument);
+		if (attribute.type === 'JSXSpreadAttribute') return printJavaScript(attribute);
 
 		const { value } = attribute;
-		const isExpression = value?.type === 'JSXExpressionContainer';
-		const isShorthand = isExpression && value.start === attribute.start;
-		if (isShorthand) return printBraces(value, value.expression);
+		// The shorthand `{name}` is parsed as `name={name}`, with the value spanning the attribute.
+		const isShorthand = value?.type === 'JSXExpressionContainer' && value.start === attribute.start;
+		if (isShorthand) return printJavaScript(value);
 
 		const name = printName(attribute.name);
 		if (value == null) return name;
 		if (value.type === 'Literal') return `${name}=${printAttributeValue(value)}`;
-		if (!isExpression) return `${name}=${print(value)}`;
-
-		const isTemplateLiteral = value.start === value.expression.start;
-		if (isTemplateLiteral)
-			return `${name}=${printJavaScript(value.start, value.end, value.expression)}`;
-		return `${name}=${printBraces(value, value.expression)}`;
+		if (value.type === 'JSXExpressionContainer') return `${name}=${printJavaScript(value)}`;
+		return `${name}=${print(value)}`;
 	}
 
-	function printBraces(container: Node, expression: Node): string {
-		return `{${printJavaScript(container.start + 1, container.end - 1, expression)}}`;
-	}
-
-	/** Copies `start..end` from the source, printing the markup inside `program` from the AST. */
-	function printJavaScript(start: number, end: number, program: Node): string {
+	/** Copies `node` from the source, printing the markup inside it from the AST. */
+	function printJavaScript(node: Node): string {
 		let output = '';
-		let offset = start;
-		for (const markup of findMarkup(program, start, end, source)) {
+		let offset = node.start;
+		for (const markup of findMarkup(node)) {
 			if (markup.start < offset) continue;
-			output += source.slice(offset, markup.start) + print(markup.node);
+			output += source.slice(offset, markup.start) + print(markup);
 			offset = markup.end;
 		}
-		return output + source.slice(offset, end);
+		return output + source.slice(offset, node.end);
 	}
 
 	return print(node);
@@ -131,42 +123,26 @@ function printName(name: Node): string {
 	}
 }
 
-interface Markup {
-	node: Node;
-	start: number;
-	end: number;
-}
-
 /**
- * Finds the outermost elements and fragments inside the JavaScript `program` spanning
- * `start..end`, in source order. Markup outside that range is reachable only through properties
- * added after parsing (such as a walker's `parent` or `data`) and is ignored.
+ * Finds the outermost elements and fragments inside the JavaScript `node`, in source order.
+ * Markup outside its span is reachable only through properties added after parsing (such as a
+ * walker's `parent` or `data`) and is ignored.
  */
-function findMarkup(program: Node, start: number, end: number, source: string): Markup[] {
-	const found: Markup[] = [];
+function findMarkup(node: Node): Node[] {
+	const found: Node[] = [];
 	const visited = new Set<unknown>();
 	// A stack rather than recursion: JavaScript can nest deeper than the call stack allows.
-	const stack: unknown[] = [program];
+	const stack: unknown[] = Object.values(node);
 	while (stack.length > 0) {
 		const value = stack.pop();
 		if (value === null || typeof value !== 'object' || visited.has(value)) continue;
 		visited.add(value);
 
-		const node = value as Node;
-		if (node.type !== 'JSXElement' && node.type !== 'JSXFragment') {
-			stack.push(...Object.values(node));
-			continue;
-		}
-		const markup = { node, start: node.start, end: node.end };
-		if (isImplicitFragment(node)) {
-			// Its span includes the whitespace around its children, sometimes up to the closing `}`.
-			markup.end = Math.min(markup.end, end);
-			const text = source.slice(markup.start, markup.end);
-			markup.start += text.length - text.trimStart().length;
-			markup.end -= text.length - text.trimEnd().length;
-		}
-		if (start <= markup.start && markup.start <= markup.end && markup.end <= end) {
-			found.push(markup);
+		const child = value as Node;
+		if (child.type !== 'JSXElement' && child.type !== 'JSXFragment') {
+			stack.push(...Object.values(child));
+		} else if (node.start <= child.start && child.end <= node.end) {
+			found.push(child);
 		}
 	}
 	return found.sort((a, b) => a.start - b.start || b.end - a.end);
