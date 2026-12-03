@@ -194,8 +194,7 @@ function withoutSpans(ast: unknown): string {
 
 describe('serialize/fixtures', () => {
 	const sources = readdirSync(FIXTURES_DIR)
-		// TODO(withastro/oxc#15): un-skip once the AST JSON escapes the backslash in its attribute name.
-		.filter((file) => file.endsWith('.astro') && file !== '_110_backtick_in_attribute_name.astro')
+		.filter((file) => file.endsWith('.astro'))
 		.map((file) => readFileSync(new URL(file, FIXTURES_DIR), 'utf8'))
 		.filter((source) => !hasErrors(source));
 

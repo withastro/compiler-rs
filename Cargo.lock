@@ -1596,7 +1596,7 @@ dependencies = [
 [[package]]
 name = "oxc_allocator"
 version = "0.115.0"
-source = "git+https://github.com/withastro/oxc?rev=e5e100abf1afb9a79ae22f97de32befe4b925d5d#e5e100abf1afb9a79ae22f97de32befe4b925d5d"
+source = "git+https://github.com/withastro/oxc?rev=fda989c19c36a48628b480759c49b62e2a59892c#fda989c19c36a48628b480759c49b62e2a59892c"
 dependencies = [
  "allocator-api2",
  "hashbrown 0.16.1",
@@ -1609,7 +1609,7 @@ dependencies = [
 [[package]]
 name = "oxc_ast"
 version = "0.115.0"
-source = "git+https://github.com/withastro/oxc?rev=e5e100abf1afb9a79ae22f97de32befe4b925d5d#e5e100abf1afb9a79ae22f97de32befe4b925d5d"
+source = "git+https://github.com/withastro/oxc?rev=fda989c19c36a48628b480759c49b62e2a59892c#fda989c19c36a48628b480759c49b62e2a59892c"
 dependencies = [
  "bitflags",
  "oxc_allocator",
@@ -1625,7 +1625,7 @@ dependencies = [
 [[package]]
 name = "oxc_ast_macros"
 version = "0.115.0"
-source = "git+https://github.com/withastro/oxc?rev=e5e100abf1afb9a79ae22f97de32befe4b925d5d#e5e100abf1afb9a79ae22f97de32befe4b925d5d"
+source = "git+https://github.com/withastro/oxc?rev=fda989c19c36a48628b480759c49b62e2a59892c#fda989c19c36a48628b480759c49b62e2a59892c"
 dependencies = [
  "phf 0.13.1",
  "proc-macro2",
@@ -1636,7 +1636,7 @@ dependencies = [
 [[package]]
 name = "oxc_ast_visit"
 version = "0.115.0"
-source = "git+https://github.com/withastro/oxc?rev=e5e100abf1afb9a79ae22f97de32befe4b925d5d#e5e100abf1afb9a79ae22f97de32befe4b925d5d"
+source = "git+https://github.com/withastro/oxc?rev=fda989c19c36a48628b480759c49b62e2a59892c#fda989c19c36a48628b480759c49b62e2a59892c"
 dependencies = [
  "oxc_allocator",
  "oxc_ast",
@@ -1647,7 +1647,7 @@ dependencies = [
 [[package]]
 name = "oxc_codegen"
 version = "0.115.0"
-source = "git+https://github.com/withastro/oxc?rev=e5e100abf1afb9a79ae22f97de32befe4b925d5d#e5e100abf1afb9a79ae22f97de32befe4b925d5d"
+source = "git+https://github.com/withastro/oxc?rev=fda989c19c36a48628b480759c49b62e2a59892c#fda989c19c36a48628b480759c49b62e2a59892c"
 dependencies = [
  "bitflags",
  "cow-utils",
@@ -1667,7 +1667,7 @@ dependencies = [
 [[package]]
 name = "oxc_compat"
 version = "0.115.0"
-source = "git+https://github.com/withastro/oxc?rev=e5e100abf1afb9a79ae22f97de32befe4b925d5d#e5e100abf1afb9a79ae22f97de32befe4b925d5d"
+source = "git+https://github.com/withastro/oxc?rev=fda989c19c36a48628b480759c49b62e2a59892c#fda989c19c36a48628b480759c49b62e2a59892c"
 dependencies = [
  "cow-utils",
  "oxc-browserslist",
@@ -1679,7 +1679,7 @@ dependencies = [
 [[package]]
 name = "oxc_data_structures"
 version = "0.115.0"
-source = "git+https://github.com/withastro/oxc?rev=e5e100abf1afb9a79ae22f97de32befe4b925d5d#e5e100abf1afb9a79ae22f97de32befe4b925d5d"
+source = "git+https://github.com/withastro/oxc?rev=fda989c19c36a48628b480759c49b62e2a59892c#fda989c19c36a48628b480759c49b62e2a59892c"
 dependencies = [
  "ropey",
 ]
@@ -1687,7 +1687,7 @@ dependencies = [
 [[package]]
 name = "oxc_diagnostics"
 version = "0.115.0"
-source = "git+https://github.com/withastro/oxc?rev=e5e100abf1afb9a79ae22f97de32befe4b925d5d#e5e100abf1afb9a79ae22f97de32befe4b925d5d"
+source = "git+https://github.com/withastro/oxc?rev=fda989c19c36a48628b480759c49b62e2a59892c#fda989c19c36a48628b480759c49b62e2a59892c"
 dependencies = [
  "cow-utils",
  "oxc-miette",
@@ -1697,7 +1697,7 @@ dependencies = [
 [[package]]
 name = "oxc_ecmascript"
 version = "0.115.0"
-source = "git+https://github.com/withastro/oxc?rev=e5e100abf1afb9a79ae22f97de32befe4b925d5d#e5e100abf1afb9a79ae22f97de32befe4b925d5d"
+source = "git+https://github.com/withastro/oxc?rev=fda989c19c36a48628b480759c49b62e2a59892c#fda989c19c36a48628b480759c49b62e2a59892c"
 dependencies = [
  "cow-utils",
  "num-bigint",
@@ -1712,7 +1712,7 @@ dependencies = [
 [[package]]
 name = "oxc_estree"
 version = "0.115.0"
-source = "git+https://github.com/withastro/oxc?rev=e5e100abf1afb9a79ae22f97de32befe4b925d5d#e5e100abf1afb9a79ae22f97de32befe4b925d5d"
+source = "git+https://github.com/withastro/oxc?rev=fda989c19c36a48628b480759c49b62e2a59892c#fda989c19c36a48628b480759c49b62e2a59892c"
 dependencies = [
  "dragonbox_ecma",
  "itoa",
@@ -1732,7 +1732,7 @@ dependencies = [
 [[package]]
 name = "oxc_parser"
 version = "0.115.0"
-source = "git+https://github.com/withastro/oxc?rev=e5e100abf1afb9a79ae22f97de32befe4b925d5d#e5e100abf1afb9a79ae22f97de32befe4b925d5d"
+source = "git+https://github.com/withastro/oxc?rev=fda989c19c36a48628b480759c49b62e2a59892c#fda989c19c36a48628b480759c49b62e2a59892c"
 dependencies = [
  "bitflags",
  "cow-utils",
@@ -1754,7 +1754,7 @@ dependencies = [
 [[package]]
 name = "oxc_regular_expression"
 version = "0.115.0"
-source = "git+https://github.com/withastro/oxc?rev=e5e100abf1afb9a79ae22f97de32befe4b925d5d#e5e100abf1afb9a79ae22f97de32befe4b925d5d"
+source = "git+https://github.com/withastro/oxc?rev=fda989c19c36a48628b480759c49b62e2a59892c#fda989c19c36a48628b480759c49b62e2a59892c"
 dependencies = [
  "bitflags",
  "oxc_allocator",
@@ -1769,7 +1769,7 @@ dependencies = [
 [[package]]
 name = "oxc_semantic"
 version = "0.115.0"
-source = "git+https://github.com/withastro/oxc?rev=e5e100abf1afb9a79ae22f97de32befe4b925d5d#e5e100abf1afb9a79ae22f97de32befe4b925d5d"
+source = "git+https://github.com/withastro/oxc?rev=fda989c19c36a48628b480759c49b62e2a59892c#fda989c19c36a48628b480759c49b62e2a59892c"
 dependencies = [
  "itertools 0.14.0",
  "memchr",
@@ -1803,7 +1803,7 @@ dependencies = [
 [[package]]
 name = "oxc_span"
 version = "0.115.0"
-source = "git+https://github.com/withastro/oxc?rev=e5e100abf1afb9a79ae22f97de32befe4b925d5d#e5e100abf1afb9a79ae22f97de32befe4b925d5d"
+source = "git+https://github.com/withastro/oxc?rev=fda989c19c36a48628b480759c49b62e2a59892c#fda989c19c36a48628b480759c49b62e2a59892c"
 dependencies = [
  "compact_str",
  "oxc-miette",
@@ -1817,7 +1817,7 @@ dependencies = [
 [[package]]
 name = "oxc_str"
 version = "0.115.0"
-source = "git+https://github.com/withastro/oxc?rev=e5e100abf1afb9a79ae22f97de32befe4b925d5d#e5e100abf1afb9a79ae22f97de32befe4b925d5d"
+source = "git+https://github.com/withastro/oxc?rev=fda989c19c36a48628b480759c49b62e2a59892c#fda989c19c36a48628b480759c49b62e2a59892c"
 dependencies = [
  "compact_str",
  "hashbrown 0.16.1",
@@ -1829,7 +1829,7 @@ dependencies = [
 [[package]]
 name = "oxc_syntax"
 version = "0.115.0"
-source = "git+https://github.com/withastro/oxc?rev=e5e100abf1afb9a79ae22f97de32befe4b925d5d#e5e100abf1afb9a79ae22f97de32befe4b925d5d"
+source = "git+https://github.com/withastro/oxc?rev=fda989c19c36a48628b480759c49b62e2a59892c#fda989c19c36a48628b480759c49b62e2a59892c"
 dependencies = [
  "bitflags",
  "cow-utils",
@@ -1848,7 +1848,7 @@ dependencies = [
 [[package]]
 name = "oxc_transformer"
 version = "0.115.0"
-source = "git+https://github.com/withastro/oxc?rev=e5e100abf1afb9a79ae22f97de32befe4b925d5d#e5e100abf1afb9a79ae22f97de32befe4b925d5d"
+source = "git+https://github.com/withastro/oxc?rev=fda989c19c36a48628b480759c49b62e2a59892c#fda989c19c36a48628b480759c49b62e2a59892c"
 dependencies = [
  "base64",
  "compact_str",
@@ -1876,7 +1876,7 @@ dependencies = [
 [[package]]
 name = "oxc_traverse"
 version = "0.115.0"
-source = "git+https://github.com/withastro/oxc?rev=e5e100abf1afb9a79ae22f97de32befe4b925d5d#e5e100abf1afb9a79ae22f97de32befe4b925d5d"
+source = "git+https://github.com/withastro/oxc?rev=fda989c19c36a48628b480759c49b62e2a59892c#fda989c19c36a48628b480759c49b62e2a59892c"
 dependencies = [
  "itoa",
  "oxc_allocator",
