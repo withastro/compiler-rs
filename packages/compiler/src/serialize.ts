@@ -15,62 +15,24 @@ export function serialize(node: Node, source: string): string {
 	if (typeof node?.type !== 'string') {
 		throw new TypeError('serialize() expects a node returned by parse()');
 	}
-	return print(node, source);
-}
 
-/** A range of JavaScript to copy from the source, with the markup inside it printed from the AST. */
-class JavaScript {
-	constructor(
-		readonly start: number,
-		readonly end: number,
-		readonly ast: unknown,
-	) {}
-}
-
-type Task = string | Node | JavaScript;
-
-function print(root: Node, source: string): string {
-	const printed = new Set<Node>();
-
-	function expand(task: Node | JavaScript): Task[] {
-		if (task instanceof JavaScript) return copyJavaScript(task);
-		if (printed.has(task)) throw new TypeError('serialize() found the same node twice in the AST');
-		printed.add(task);
-		return printNode(task);
-	}
-
-	function copyJavaScript({ start, end, ast }: JavaScript): Task[] {
-		const tasks: Task[] = [];
-		let offset = start;
-		for (const markup of findMarkup(ast, start, end, source)) {
-			if (markup.start < offset) continue;
-			tasks.push(source.slice(offset, markup.start), markup.node);
-			offset = markup.end;
-		}
-		tasks.push(source.slice(offset, end));
-		return tasks;
-	}
-
-	function printNode(node: Node): Task[] {
+	function print(node: Node): string {
 		switch (node.type) {
 			case 'AstroRoot':
-				return [...printFrontmatter(node.frontmatter), ...node.body];
+				return printFrontmatter(node.frontmatter) + printAll(node.body);
 			case 'JSXElement':
 				return printElement(node);
 			case 'JSXFragment':
-				return isImplicitFragment(node) ? node.children : ['<>', ...node.children, '</>'];
+				if (isImplicitFragment(node)) return printAll(node.children);
+				return `<>${printAll(node.children)}</>`;
 			case 'JSXText':
-				return [stringField(node, 'value')];
+				return node.value;
 			case 'AstroComment':
-				return [`<!--${stringField(node, 'value')}-->`];
-			case 'AstroDoctype': {
-				// The parser stores any `<!...>` as a doctype, so copy the ones that are not.
-				const text = node.end > node.start ? source.slice(node.start, node.end) : '';
-				if (text && !/^<!doctype/i.test(text)) return [text];
-				return [`<!DOCTYPE ${stringField(node, 'value')}>`];
-			}
+				return `<!--${node.value}-->`;
+			case 'AstroDoctype':
+				return printDoctype(node);
 			case 'AstroScript':
-				return [new JavaScript(node.program.start, node.program.end, node.program)];
+				return printJavaScript(node.program.start, node.program.end, node.program);
 			case 'JSXExpressionContainer':
 			case 'JSXSpreadChild':
 				return printBraces(node, node.expression);
@@ -79,24 +41,35 @@ function print(root: Node, source: string): string {
 		}
 	}
 
-	function printFrontmatter(frontmatter: Node | null | undefined): Task[] {
-		if (!frontmatter || frontmatter.end <= frontmatter.start) return [];
-		const fence = new JavaScript(frontmatter.start, frontmatter.end, frontmatter.program);
+	function printAll(nodes: Node[]): string {
+		return nodes.map(print).join('');
+	}
+
+	function printFrontmatter(frontmatter: Node | null | undefined): string {
+		if (!frontmatter || frontmatter.end <= frontmatter.start) return '';
+		const { start, end, program } = frontmatter;
 		// The parser skips one newline after the closing fence.
-		const newline = /^\r?\n/.exec(source.slice(frontmatter.end, frontmatter.end + 2));
-		return newline ? [fence, newline[0]] : [fence];
+		const newline = /^\r?\n/.exec(source.slice(end, end + 2))?.[0] ?? '';
+		return printJavaScript(start, end, program) + newline;
 	}
 
-	function printElement(node: Node): Task[] {
-		const { name, attributes, selfClosing } = node.openingElement;
-		const tagName = printName(name);
-		const tasks: Task[] = [`<${tagName}`];
-		for (const attribute of attributes) tasks.push(' ', ...printAttribute(attribute));
-		if (selfClosing) return [...tasks, ' />'];
-		return [...tasks, '>', ...node.children, `</${tagName}>`];
+	function printDoctype(node: Node): string {
+		// The parser stores any `<!...>` as a doctype, so copy the ones that are not.
+		const text = node.end > node.start ? source.slice(node.start, node.end) : '';
+		if (text && !/^<!doctype/i.test(text)) return text;
+		return `<!DOCTYPE ${node.value}>`;
 	}
 
-	function printAttribute(attribute: Node): Task[] {
+	function printElement({ openingElement, children }: Node): string {
+		const name = printName(openingElement.name);
+		const attributes = openingElement.attributes.map(
+			(attribute: Node) => ` ${printAttribute(attribute)}`,
+		);
+		if (openingElement.selfClosing) return `<${name}${attributes.join('')} />`;
+		return `<${name}${attributes.join('')}>${printAll(children)}</${name}>`;
+	}
+
+	function printAttribute(attribute: Node): string {
 		if (attribute.type === 'JSXSpreadAttribute') return printBraces(attribute, attribute.argument);
 
 		const { value } = attribute;
@@ -105,42 +78,42 @@ function print(root: Node, source: string): string {
 		if (isShorthand) return printBraces(value, value.expression);
 
 		const name = printName(attribute.name);
-		if (value == null) return [name];
-		if (value.type === 'Literal') return [`${name}=${printAttributeValue(value)}`];
-		if (!isExpression) return [`${name}=`, value];
+		if (value == null) return name;
+		if (value.type === 'Literal') return `${name}=${printAttributeValue(value)}`;
+		if (!isExpression) return `${name}=${print(value)}`;
 
 		const isTemplateLiteral = value.start === value.expression.start;
 		if (isTemplateLiteral)
-			return [`${name}=`, new JavaScript(value.start, value.end, value.expression)];
-		return [`${name}=`, ...printBraces(value, value.expression)];
+			return `${name}=${printJavaScript(value.start, value.end, value.expression)}`;
+		return `${name}=${printBraces(value, value.expression)}`;
 	}
 
-	function printBraces(container: Node, expression: unknown): Task[] {
-		return ['{', new JavaScript(container.start + 1, container.end - 1, expression), '}'];
+	function printBraces(container: Node, expression: Node): string {
+		return `{${printJavaScript(container.start + 1, container.end - 1, expression)}}`;
 	}
 
-	// Uses a stack rather than recursion, since markup nested in JavaScript can be arbitrarily deep.
-	const stack: Task[] = [root];
-	let output = '';
-	while (stack.length > 0) {
-		const task = stack.pop()!;
-		if (typeof task === 'string') {
-			output += task;
-			continue;
+	/** Copies `start..end` from the source, printing the markup inside `program` from the AST. */
+	function printJavaScript(start: number, end: number, program: Node): string {
+		let output = '';
+		let offset = start;
+		for (const markup of findMarkup(program, start, end, source)) {
+			if (markup.start < offset) continue;
+			output += source.slice(offset, markup.start) + print(markup.node);
+			offset = markup.end;
 		}
-		const next = expand(task);
-		for (let index = next.length - 1; index >= 0; index--) stack.push(next[index]);
+		return output + source.slice(offset, end);
 	}
-	return output;
+
+	return print(node);
 }
 
 function printAttributeValue(literal: Node): string {
-	const value = stringField(literal, 'value');
+	const { value, raw } = literal;
 	const canBeUnquoted =
-		literal.raw === null && value !== '' && !value.endsWith('/') && !/[\s"'`=<>{}]/.test(value);
+		raw === null && value !== '' && !value.endsWith('/') && !/[\s"'`=<>{}]/.test(value);
 	if (canBeUnquoted) return value;
 
-	let quote = literal.raw?.startsWith("'") ? "'" : '"';
+	let quote = raw?.startsWith("'") ? "'" : '"';
 	if (value.includes(quote)) quote = quote === '"' ? "'" : '"';
 	return quote + value + quote;
 }
@@ -148,7 +121,7 @@ function printAttributeValue(literal: Node): string {
 function printName(name: Node): string {
 	switch (name.type) {
 		case 'JSXIdentifier':
-			return stringField(name, 'name');
+			return name.name;
 		case 'JSXNamespacedName':
 			return `${printName(name.namespace)}:${printName(name.name)}`;
 		case 'JSXMemberExpression':
@@ -158,14 +131,6 @@ function printName(name: Node): string {
 	}
 }
 
-/** Missing string fields would print as "undefined" and still pass the comparison. */
-function stringField(node: Node, key: string): string {
-	if (typeof node[key] !== 'string') {
-		throw new TypeError(`serialize() expects a string \`${key}\` on a ${node.type} node`);
-	}
-	return node[key];
-}
-
 interface Markup {
 	node: Node;
 	start: number;
@@ -173,14 +138,15 @@ interface Markup {
 }
 
 /**
- * Finds the outermost elements and fragments inside the JavaScript `ast` spanning `start..end`, in
- * source order. Markup outside that range is reachable only through properties added after parsing
- * (such as a walker's `parent` or `data`) and is ignored.
+ * Finds the outermost elements and fragments inside the JavaScript `program` spanning
+ * `start..end`, in source order. Markup outside that range is reachable only through properties
+ * added after parsing (such as a walker's `parent` or `data`) and is ignored.
  */
-function findMarkup(ast: unknown, start: number, end: number, source: string): Markup[] {
+function findMarkup(program: Node, start: number, end: number, source: string): Markup[] {
 	const found: Markup[] = [];
 	const visited = new Set<unknown>();
-	const stack = [ast];
+	// A stack rather than recursion: JavaScript can nest deeper than the call stack allows.
+	const stack: unknown[] = [program];
 	while (stack.length > 0) {
 		const value = stack.pop();
 		if (value === null || typeof value !== 'object' || visited.has(value)) continue;

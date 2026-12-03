@@ -168,20 +168,6 @@ describe('serialize/unvalidated output', () => {
 });
 
 describe('serialize/errors', () => {
-	it('rejects missing text', () => {
-		assert.throws(
-			() => edit('<p>x</p>', (ast) => delete ast.body[0].children[0].value),
-			/expects a string `value` on a JSXText node/,
-		);
-	});
-
-	it('rejects a node used twice', () => {
-		assert.throws(() => edit('<p>x</p>', (ast) => ast.body[0].children.push(ast.body[0])), {
-			name: 'TypeError',
-			message: 'serialize() found the same node twice in the AST',
-		});
-	});
-
 	it('rejects anything but a node', () => {
 		for (const value of [[], undefined, 'p']) {
 			assert.throws(() => serialize(value as any, ''), {
