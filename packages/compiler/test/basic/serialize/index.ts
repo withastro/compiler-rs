@@ -129,35 +129,45 @@ describe('serialize', () => {
 		assert.equal(output, '<i /><p>{a}</p>');
 	});
 
+	it('prints a subtree', () => {
+		const source = '---\nconst a = 1;\n---\n<ul><li class="a">{a}</li></ul>';
+		const { ast } = parse(source);
+		const li = ast.body[0].children[0];
+		assert.equal(serialize(li, source), '<li class="a">{a}</li>');
+		assert.equal(serialize(li.children[0], source), '{a}');
+	});
+
 	it('prints a hand-built AST', () => {
 		const ast = { type: 'AstroRoot', body: [element('p', [{ type: 'JSXText', value: 'x' }])] };
 		assert.equal(serialize(ast, ''), '<p>x</p>');
 	});
 });
 
+describe('serialize/unvalidated output', () => {
+	it('copies JavaScript from the source, ignoring edits to it', () => {
+		assert.equal(
+			edit('<p>{a}</p>', (ast) => (ast.body[0].children[0].expression.name = 'b')),
+			'<p>{a}</p>',
+		);
+		assert.equal(
+			edit('{ok && <a />}', (ast) => (ast.body[0].expression.right = element('b'))),
+			'{ok && <a />}',
+		);
+	});
+
+	it('prints text and comments as they are', () => {
+		assert.equal(
+			edit('<p>x</p>', (ast) => (ast.body[0].children[0].value = 'a<b')),
+			'<p>a<b</p>',
+		);
+		assert.equal(
+			edit('<!-- x -->', (ast) => (ast.body[0].value = ' a --> b ')),
+			'<!-- a --> b -->',
+		);
+	});
+});
+
 describe('serialize/errors', () => {
-	it('rejects edited JavaScript', () => {
-		assert.throws(
-			() => edit('<p>{a}</p>', (ast) => (ast.body[0].children[0].expression.name = 'b')),
-			/output parses differently at `body\[0\]\.children\[0\]\.expression\.name`: expected "b", got "a"/,
-		);
-		assert.throws(
-			() => edit('{ok && <a />}', (ast) => (ast.body[0].expression.right = element('b'))),
-			/output parses differently at `body\[0\]\.expression\.right/,
-		);
-	});
-
-	it('rejects text that does not parse back', () => {
-		assert.throws(
-			() => edit('<p>x</p>', (ast) => (ast.body[0].children[0].value = 'a<b')),
-			/printed invalid source: Unexpected token at 1:8$/,
-		);
-		assert.throws(
-			() => edit('<!-- x -->', (ast) => (ast.body[0].value = ' a --> b ')),
-			/output parses differently/,
-		);
-	});
-
 	it('rejects missing text', () => {
 		assert.throws(
 			() => edit('<p>x</p>', (ast) => delete ast.body[0].children[0].value),
@@ -172,12 +182,11 @@ describe('serialize/errors', () => {
 		});
 	});
 
-	it('rejects anything but the root', () => {
-		const { ast } = parse('<p>x</p>');
-		for (const value of [ast.body[0], [], undefined]) {
+	it('rejects anything but a node', () => {
+		for (const value of [[], undefined, 'p']) {
 			assert.throws(() => serialize(value as any, ''), {
 				name: 'TypeError',
-				message: 'serialize() expects the AstroRoot returned by parse()',
+				message: 'serialize() expects a node returned by parse()',
 			});
 		}
 	});

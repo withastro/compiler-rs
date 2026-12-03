@@ -1,41 +1,24 @@
-import { parseAstroSync } from '@astrojs/compiler-binding';
-
 type Node = Record<string, any>;
 
 /**
- * Prints an AST returned by `parse(source)` back to `.astro` source.
+ * Prints a node returned by `parse(source)`, usually the root, back to `.astro` source.
  *
  * Markup (elements, attributes, text, comments, doctypes) is printed from the AST, so it can be
  * edited, added, moved or removed. JavaScript (frontmatter, expressions, spread attributes and
- * `<script>` content) is copied from `source` by span, so it can be moved or removed but not
- * edited. Formatting inside tags is normalised: single spaces between attributes, ` />` for
- * self-closing tags and `<!DOCTYPE value>` for doctypes.
+ * `<script>` content) is copied from `source` by span, so it can be moved or removed, but edits to
+ * it are not printed. Formatting inside tags is normalised: single spaces between attributes,
+ * ` />` for self-closing tags and `<!DOCTYPE value>` for doctypes.
  *
- * @throws If the output does not parse back to the same AST.
+ * The output is not validated: call `parse()` on it to check that it parses as intended.
  */
-export function serialize(ast: Node, source: string): string {
-	if (ast?.type !== 'AstroRoot') {
-		throw new TypeError('serialize() expects the AstroRoot returned by parse()');
+export function serialize(node: Node, source: string): string {
+	if (typeof node?.type !== 'string') {
+		throw new TypeError('serialize() expects a node returned by parse()');
 	}
-	if (isErrorPlaceholder(ast)) {
+	if (node.type === 'AstroRoot' && isErrorPlaceholder(node)) {
 		throw new Error('serialize() cannot print the AST of a source with parse errors');
 	}
-
-	const output = print(ast, source);
-	const reparsed = parseAstroSync(output);
-	const error = reparsed.diagnostics.find((diagnostic) => diagnostic.severity === 'error');
-	if (error) {
-		const [label] = error.labels;
-		const location = label ? ` at ${label.line}:${label.column + 1}` : '';
-		throw new Error(`serialize() printed invalid source: ${error.text}${location}`);
-	}
-	const mismatch = findMismatch(ast, JSON.parse(reparsed.ast));
-	if (mismatch) {
-		throw new Error(
-			`serialize() output parses differently at \`${pathOf(mismatch)}\`: expected ${describe(mismatch.expected)}, got ${describe(mismatch.actual)}`,
-		);
-	}
-	return output;
+	return print(node, source);
 }
 
 /** On parse errors, `parse()` returns an AST holding only a zero-width `<this />`. */
@@ -60,7 +43,7 @@ class JavaScript {
 
 type Task = string | Node | JavaScript;
 
-function print(ast: Node, source: string): string {
+function print(root: Node, source: string): string {
 	const printed = new Set<Node>();
 
 	function expand(task: Node | JavaScript): Task[] {
@@ -84,6 +67,8 @@ function print(ast: Node, source: string): string {
 
 	function printNode(node: Node): Task[] {
 		switch (node.type) {
+			case 'AstroRoot':
+				return [...printFrontmatter(node.frontmatter), ...node.body];
 			case 'JSXElement':
 				return printElement(node);
 			case 'JSXFragment':
@@ -106,6 +91,14 @@ function print(ast: Node, source: string): string {
 			default:
 				throw new Error(`serialize() cannot print a node of type "${node.type}"`);
 		}
+	}
+
+	function printFrontmatter(frontmatter: Node | null | undefined): Task[] {
+		if (!frontmatter || frontmatter.end <= frontmatter.start) return [];
+		const fence = new JavaScript(frontmatter.start, frontmatter.end, frontmatter.program);
+		// The parser skips one newline after the closing fence.
+		const newline = /^\r?\n/.exec(source.slice(frontmatter.end, frontmatter.end + 2));
+		return newline ? [fence, newline[0]] : [fence];
 	}
 
 	function printElement(node: Node): Task[] {
@@ -140,17 +133,8 @@ function print(ast: Node, source: string): string {
 		return ['{', new JavaScript(container.start + 1, container.end - 1, expression), '}'];
 	}
 
-	const tasks: Task[] = [];
-	const { frontmatter } = ast;
-	if (frontmatter && frontmatter.end > frontmatter.start) {
-		tasks.push(new JavaScript(frontmatter.start, frontmatter.end, frontmatter.program));
-		const newlineAfterFence = /^\r?\n/.exec(source.slice(frontmatter.end, frontmatter.end + 2));
-		if (newlineAfterFence) tasks.push(newlineAfterFence[0]);
-	}
-	tasks.push(...ast.body);
-
 	// Uses a stack rather than recursion, since markup nested in JavaScript can be arbitrarily deep.
-	const stack = tasks.reverse();
+	const stack: Task[] = [root];
 	let output = '';
 	while (stack.length > 0) {
 		const task = stack.pop()!;
@@ -239,93 +223,4 @@ function findMarkup(ast: unknown, start: number, end: number, source: string): M
 /** Sibling tags in an expression are wrapped in a fragment with a zero-width `<>`. */
 function isImplicitFragment(node: Node): boolean {
 	return node.type === 'JSXFragment' && node.openingFragment.start === node.openingFragment.end;
-}
-
-interface Comparison {
-	expected: any;
-	actual: any;
-	key: string;
-	parent?: Comparison;
-}
-
-/**
- * Compares `expected` with the reparsed `actual`, ignoring spans and quoting. Only keys present in
- * both are compared, so hand-built nodes can omit fields and nodes can carry extra properties.
- * Adjacent text nodes are joined first, as they parse back as one.
- */
-function findMismatch(expected: Node, actual: Node): Comparison | undefined {
-	const stack: Comparison[] = [{ expected, actual, key: '' }];
-	while (stack.length > 0) {
-		const comparison = stack.pop()!;
-		const { expected, actual } = comparison;
-		if (Array.isArray(expected) && Array.isArray(actual)) {
-			const expectedItems = joinAdjacentText(expected);
-			const actualItems = joinAdjacentText(actual);
-			if (expectedItems.length !== actualItems.length) return comparison;
-			expectedItems.forEach((item, index) => {
-				stack.push({
-					expected: item,
-					actual: actualItems[index],
-					key: `[${index}]`,
-					parent: comparison,
-				});
-			});
-		} else if (isObject(expected) && isObject(actual)) {
-			for (const key of Object.keys(expected)) {
-				if (expected[key] === undefined || !(key in actual) || isIgnored(comparison, key)) continue;
-				stack.push({
-					expected: expected[key],
-					actual: actual[key],
-					key: `.${key}`,
-					parent: comparison,
-				});
-			}
-		} else if (expected !== actual) {
-			return comparison;
-		}
-	}
-	return undefined;
-}
-
-function isIgnored({ expected, parent }: Comparison, key: string): boolean {
-	// The printer always closes an element with its opening name.
-	if (key === 'start' || key === 'end' || key === 'closingElement') return true;
-	if (key === 'raw') return expected.type === 'JSXText' || parent?.expected.type === 'JSXAttribute';
-	if (parent) return false;
-	// A removed frontmatter parses back as an empty one.
-	return key === 'comments' || (key === 'frontmatter' && expected.frontmatter === null);
-}
-
-function joinAdjacentText(items: unknown[]): unknown[] {
-	const joined: Node[] = [];
-	for (const item of items) {
-		if (!isObject(item) || item.type !== 'JSXText') {
-			joined.push(item as Node);
-			continue;
-		}
-		if (item.value === '') continue;
-		const previous = joined.at(-1);
-		if (previous?.type === 'JSXText') previous.value += item.value;
-		else joined.push({ type: 'JSXText', value: item.value });
-	}
-	return joined;
-}
-
-function pathOf(comparison: Comparison): string {
-	let path = '';
-	for (let current: Comparison | undefined = comparison; current; current = current.parent) {
-		path = current.key + path;
-	}
-	return path.slice(1);
-}
-
-function isObject(value: unknown): value is Node {
-	return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function describe(value: unknown): string {
-	if (Array.isArray(value)) return `${value.length} items`;
-	if (isObject(value)) return `${value.type ?? 'object'} node`;
-	const text = JSON.stringify(value) ?? String(value);
-	return text.length > 60 ? `${text.slice(0, 57)}...` : text;
 }
