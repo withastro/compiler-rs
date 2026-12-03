@@ -51,15 +51,18 @@ importers:
 
   crates/astro_napi:
     devDependencies:
+      '@emnapi/core':
+        specifier: 2.0.0-beta.3
+        version: 2.0.0-beta.3
       '@emnapi/runtime':
         specifier: 2.0.0-beta.3
         version: 2.0.0-beta.3
       '@napi-rs/cli':
         specifier: 3.11.1
-        version: 3.11.1(@emnapi/core@2.0.0-beta.5)(@emnapi/runtime@2.0.0-beta.3)(@types/node@22.20.1)(emnapi@2.0.0-beta.3(node-addon-api@7.1.1))
+        version: 3.11.1(@emnapi/core@2.0.0-beta.3)(@emnapi/runtime@2.0.0-beta.3)(@types/node@22.20.1)(emnapi@2.0.0-beta.3(node-addon-api@7.1.1))
       '@napi-rs/wasm-runtime':
         specifier: 1.2.7
-        version: 1.2.7(@emnapi/core@2.0.0-beta.5)(@emnapi/runtime@2.0.0-beta.3)
+        version: 1.2.7(@emnapi/core@2.0.0-beta.3)(@emnapi/runtime@2.0.0-beta.3)
       '@types/node':
         specifier: ^22
         version: 22.20.1
@@ -228,17 +231,11 @@ packages:
   '@emnapi/core@2.0.0-beta.3':
     resolution: {integrity: sha512-KA+gOBtbifRATmUa/Gpf5C2B2EJ0r4brHUT3XSgACeHREcuiObXH56xd+B3fFsEFbUT04VBEe6MuZiCtMp0tQg==}
 
-  '@emnapi/core@2.0.0-beta.5':
-    resolution: {integrity: sha512-j/U3gt61ObgCsoGDK9A6BhfgSjQJXXliyUrwha3IS79Sx3RmH4f2vUR88L/YlPc9GoIr8CAL3hZUFEHCaNrt4w==}
-
   '@emnapi/runtime@2.0.0-beta.3':
     resolution: {integrity: sha512-ayb/PyyLzpwRyFVxeC0uoEHu59QlB1iWGcGsOpXQcaB/Dc+uGfBmNmpCHp3HmTT0t8lSsMmg3j7+tdJW/TlHjQ==}
 
   '@emnapi/wasi-threads@2.2.0':
     resolution: {integrity: sha512-JP7OYH38Q7+pyTAe14raZHLQIK7BDKbdwji+Xi3pcd/6QkJYQH3SX4wu6EplGrGJWRepoNzedfm0G3B9Z4e9Rw==}
-
-  '@emnapi/wasi-threads@2.3.0':
-    resolution: {integrity: sha512-fROxOJj+d7zgWn3oX53EV7ivZoHXQh6JxmtKKp5WmbiymusFC9aZSEujS1LjHHgxxCwxLhGn2Mtb+KknBq1ICw==}
 
   '@esbuild/aix-ppc64@0.27.3':
     resolution: {integrity: sha512-9fJMTNFTWZMh5qwrBItuziu834eOCUcEqymSH7pY+zoMVEZg3gcPuBNxH1EvfVYe9h0x/Ptw8KBzv7qxb7l8dg==}
@@ -1862,20 +1859,11 @@ snapshots:
       '@emnapi/wasi-threads': 2.2.0
       tslib: 2.8.1
 
-  '@emnapi/core@2.0.0-beta.5':
-    dependencies:
-      '@emnapi/wasi-threads': 2.3.0
-      tslib: 2.8.1
-
   '@emnapi/runtime@2.0.0-beta.3':
     dependencies:
       tslib: 2.8.1
 
   '@emnapi/wasi-threads@2.2.0':
-    dependencies:
-      tslib: 2.8.1
-
-  '@emnapi/wasi-threads@2.3.0':
     dependencies:
       tslib: 2.8.1
 
@@ -2133,38 +2121,6 @@ snapshots:
       - '@types/node'
       - supports-color
 
-  '@napi-rs/cli@3.11.1(@emnapi/core@2.0.0-beta.5)(@emnapi/runtime@2.0.0-beta.3)(@types/node@22.20.1)(emnapi@2.0.0-beta.3(node-addon-api@7.1.1))':
-    dependencies:
-      '@inquirer/prompts': 8.8.1(@types/node@22.20.1)
-      '@napi-rs/cross-toolchain': 1.0.5
-      '@napi-rs/wasm-tools': 1.1.2
-      '@octokit/rest': 22.0.1
-      clipanion: 4.0.0-rc.4(typanion@3.14.0)
-      colorette: 2.0.20
-      es-toolkit: 1.53.2
-      js-yaml: 5.5.0
-      obug: 3.0.0
-      semver: 7.8.6
-      typanion: 3.14.0
-      typescript: 6.0.3
-    optionalDependencies:
-      '@emnapi/core': 2.0.0-beta.5
-      '@emnapi/runtime': 2.0.0-beta.3
-      emnapi: 2.0.0-beta.3(node-addon-api@7.1.1)
-    transitivePeerDependencies:
-      - '@napi-rs/cross-toolchain-arm64-target-aarch64'
-      - '@napi-rs/cross-toolchain-arm64-target-armv7'
-      - '@napi-rs/cross-toolchain-arm64-target-ppc64le'
-      - '@napi-rs/cross-toolchain-arm64-target-s390x'
-      - '@napi-rs/cross-toolchain-arm64-target-x86_64'
-      - '@napi-rs/cross-toolchain-x64-target-aarch64'
-      - '@napi-rs/cross-toolchain-x64-target-armv7'
-      - '@napi-rs/cross-toolchain-x64-target-ppc64le'
-      - '@napi-rs/cross-toolchain-x64-target-s390x'
-      - '@napi-rs/cross-toolchain-x64-target-x86_64'
-      - '@types/node'
-      - supports-color
-
   '@napi-rs/cross-toolchain@1.0.5':
     dependencies:
       '@napi-rs/lzma': 1.5.3
@@ -2322,12 +2278,6 @@ snapshots:
   '@napi-rs/wasm-runtime@1.2.7(@emnapi/core@2.0.0-beta.3)(@emnapi/runtime@2.0.0-beta.3)':
     dependencies:
       '@emnapi/core': 2.0.0-beta.3
-      '@emnapi/runtime': 2.0.0-beta.3
-      '@tybys/wasm-util': 0.10.4
-
-  '@napi-rs/wasm-runtime@1.2.7(@emnapi/core@2.0.0-beta.5)(@emnapi/runtime@2.0.0-beta.3)':
-    dependencies:
-      '@emnapi/core': 2.0.0-beta.5
       '@emnapi/runtime': 2.0.0-beta.3
       '@tybys/wasm-util': 0.10.4
 
