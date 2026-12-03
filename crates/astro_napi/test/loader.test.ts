@@ -1,68 +1,92 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const indexUrl = new URL('../index.js', import.meta.url).href;
-const nativeStubPath = new URL('./stubs/native-stub.cjs', import.meta.url).pathname;
+const indexPath = fileURLToPath(new URL('../index.js', import.meta.url));
+const nativeStubPath = fileURLToPath(new URL('./stubs/native-stub.cjs', import.meta.url));
 
-function runLoaderScript(script: string, env: Record<string, string>) {
-	return new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
-		const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
-			env: { ...process.env, NAPI_RS_NATIVE_LIBRARY_PATH: nativeStubPath, ...env },
-			cwd: new URL('..', import.meta.url).pathname,
+/**
+ * Imports a copy of the generated loader from an empty temporary directory, so the only bindings
+ * it can find are stubs: the native stub through `NAPI_RS_NATIVE_LIBRARY_PATH`, and an
+ * `astro.wasi.cjs` stub when `wasi` is set. Reports which binding loaded (or the load error) and
+ * whether the native stub was required at all.
+ */
+function load(forceWasi: string | undefined, { wasi }: { wasi: boolean }) {
+	const dir = mkdtempSync(join(tmpdir(), 'astro-napi-loader-'));
+	try {
+		const loaderPath = join(dir, 'index.mjs');
+		copyFileSync(indexPath, loaderPath);
+		if (wasi) {
+			writeFileSync(
+				join(dir, 'astro.wasi.cjs'),
+				"module.exports = { compileAstroSync: () => 'wasi' };",
+			);
+		}
+		const script = `
+			let result;
+			try {
+				const binding = await import(${JSON.stringify(pathToFileURL(loaderPath).href)});
+				result = { loaded: binding.compileAstroSync() };
+			} catch (error) {
+				result = { error: error.message };
+			}
+			result.nativeRequired = globalThis.nativeStubRequired === true;
+			process.stdout.write(JSON.stringify(result));
+		`;
+		const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+			env: {
+				...process.env,
+				NAPI_RS_NATIVE_LIBRARY_PATH: nativeStubPath,
+				NAPI_RS_FORCE_WASI: forceWasi,
+			},
+			encoding: 'utf8',
 		});
-		let stdout = '';
-		let stderr = '';
-		child.stdout.setEncoding('utf8');
-		child.stderr.setEncoding('utf8');
-		child.stdout.on('data', (chunk) => {
-			stdout += chunk;
-		});
-		child.stderr.on('data', (chunk) => {
-			stderr += chunk;
-		});
-		child.on('close', (code) => resolve({ code, stdout, stderr }));
-	});
+		assert.strictEqual(child.status, 0, child.stderr);
+		return JSON.parse(child.stdout);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 }
 
-const loadScript = `import(${JSON.stringify(indexUrl)}).then(m => {
-	console.log(m.compileAstroSync?.() ?? 'no-compileAstroSync');
-}).catch(e => {
-	console.error(e.message);
-	process.exit(1);
-});`;
-
 describe('NAPI_RS_FORCE_WASI loader behavior', () => {
-	it("'true' skips the native addon and falls back to WASI", async () => {
-		const { code, stdout, stderr } = await runLoaderScript(loadScript, {
-			NAPI_RS_FORCE_WASI: 'true',
+	for (const value of [undefined, '0', '1', 'false']) {
+		it(`${value === undefined ? 'unset' : `'${value}'`} prefers the native addon over WASI`, () => {
+			assert.deepStrictEqual(load(value, { wasi: true }), {
+				loaded: 'native',
+				nativeRequired: true,
+			});
 		});
-		assert.notStrictEqual(code, 0, 'expected WASI fallback to fail without a stub');
-		assert.ok(!stdout.includes('native-stub-loaded'), 'native stub should not be loaded');
-		assert.ok(stderr.includes('Cannot find native binding'), stderr);
+	}
+
+	it("'true' loads WASI without requiring the native addon", () => {
+		assert.deepStrictEqual(load('true', { wasi: true }), {
+			loaded: 'wasi',
+			nativeRequired: false,
+		});
 	});
 
-	it("'false' does not force WASI and loads the native addon", async () => {
-		const { code, stdout } = await runLoaderScript(loadScript, {
-			NAPI_RS_FORCE_WASI: 'false',
+	it("'true' falls back to the native addon when no WASI binding is found", () => {
+		assert.deepStrictEqual(load('true', { wasi: false }), {
+			loaded: 'native',
+			nativeRequired: true,
 		});
-		assert.strictEqual(code, 0);
-		assert.ok(stdout.includes('native-stub-loaded'), stdout);
 	});
 
-	it("'0' does not force WASI and loads the native addon", async () => {
-		const { code, stdout } = await runLoaderScript(loadScript, {
-			NAPI_RS_FORCE_WASI: '0',
+	it("'error' loads WASI without requiring the native addon", () => {
+		assert.deepStrictEqual(load('error', { wasi: true }), {
+			loaded: 'wasi',
+			nativeRequired: false,
 		});
-		assert.strictEqual(code, 0);
-		assert.ok(stdout.includes('native-stub-loaded'), stdout);
 	});
 
-	it("'error' skips the native addon and throws when WASI is missing", async () => {
-		const { code, stderr } = await runLoaderScript(loadScript, {
-			NAPI_RS_FORCE_WASI: 'error',
+	it("'error' throws without requiring the native addon when no WASI binding is found", () => {
+		assert.deepStrictEqual(load('error', { wasi: false }), {
+			error: 'WASI binding not found and NAPI_RS_FORCE_WASI is set to error',
+			nativeRequired: false,
 		});
-		assert.notStrictEqual(code, 0);
-		assert.ok(stderr.includes('WASI binding not found'), stderr);
 	});
 });

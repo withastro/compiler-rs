@@ -527,20 +527,14 @@ function requireNative() {
   }
 }
 
-// Don't initialize the native addon when WASI is forced. Loading the native
-// .node on an unsupported CPU triggers SIGILL before the WASI fallback can run.
-// See https://github.com/withastro/compiler/issues/220
-if (
-  process.env.NAPI_RS_FORCE_WASI !== 'true' &&
-  process.env.NAPI_RS_FORCE_WASI !== 'error'
-) {
+if (process.env.NAPI_RS_FORCE_WASI !== 'true' && process.env.NAPI_RS_FORCE_WASI !== 'error') {
   nativeBinding = requireNative()
 }
 
 // NAPI_RS_FORCE_WASI is a tri-state flag:
 //   unset / any other value → native binding preferred, WASI is only a fallback
-//   'true'                   → skip the native addon and force the WASI fallback
-//   'error'                  → skip the native addon and throw if no WASI binding is found
+//   'true'                   → force WASI fallback even if native loaded
+//   'error'                  → force WASI and throw if no WASI binding is found
 // Treating any non-empty string as truthy (the historical behavior) meant
 // NAPI_RS_FORCE_WASI=false, NAPI_RS_FORCE_WASI=0, etc. inadvertently triggered
 // the WASI path, causing ENOENT for packages shipped without a .wasi.cjs file.
@@ -578,6 +572,10 @@ if (!nativeBinding || forceWasi) {
     error.cause = wasiBindingError
     throw error
   }
+}
+
+if (!nativeBinding && process.env.NAPI_RS_FORCE_WASI === 'true') {
+  nativeBinding = requireNative()
 }
 
 if (!nativeBinding && globalThis.process?.versions?.['webcontainer']) {
