@@ -190,11 +190,6 @@ describe('serialize/errors', () => {
 			});
 		}
 	});
-
-	it('rejects the placeholder AST of a parse with errors', () => {
-		assert.throws(() => roundTrip('<p>{</p>'), /AST of a source with parse errors/);
-		assert.equal(roundTrip('<this />'), '<this />');
-	});
 });
 
 const FIXTURES_DIR = new URL(

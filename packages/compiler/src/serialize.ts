@@ -15,21 +15,7 @@ export function serialize(node: Node, source: string): string {
 	if (typeof node?.type !== 'string') {
 		throw new TypeError('serialize() expects a node returned by parse()');
 	}
-	if (node.type === 'AstroRoot' && isErrorPlaceholder(node)) {
-		throw new Error('serialize() cannot print the AST of a source with parse errors');
-	}
 	return print(node, source);
-}
-
-/** On parse errors, `parse()` returns an AST holding only a zero-width `<this />`. */
-function isErrorPlaceholder(ast: Node): boolean {
-	const [first] = ast.body;
-	return (
-		ast.body.length === 1 &&
-		first.type === 'JSXElement' &&
-		first.end === 0 &&
-		first.openingElement.name.name === 'this'
-	);
 }
 
 /** A range of JavaScript to copy from the source, with the markup inside it printed from the AST. */
