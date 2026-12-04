@@ -41,10 +41,10 @@
   },
   "devDependencies": {
     "@jridgewell/trace-mapping": "^0.3.16",
-    "@types/node": "^22",
+    "@types/node": "^26.0.0",
     "publint": "^0.3.21",
     "tsdown": "^0.22.3",
-    "typescript": "~5.9.0"
+    "typescript": "~7.0.0"
   },
   "engines": {
     "node": ">=22.12.0"
