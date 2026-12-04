@@ -163,8 +163,8 @@ function hasErrors(source: string): boolean {
 	return parse(source).diagnostics.some((diagnostic) => diagnostic.severity === 'error');
 }
 
-/** The AST without positions, comments and parentheses, which the printer may add. */
 function normalise(ast: unknown): string {
+	// The printer moves comments and may add parentheses.
 	const ignored = new Set(['start', 'end', 'raw', 'comments']);
 	return JSON.stringify(ast, (key, value) => {
 		if (ignored.has(key)) return undefined;

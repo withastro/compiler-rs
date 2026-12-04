@@ -5,17 +5,7 @@ type Node = { type: string; [key: string]: any };
 type Comment = { type: 'Line' | 'Block'; value: string; start: number; end: number };
 
 /**
- * Prints a node returned by `parse()`, usually the root, back to `.astro` source.
- *
- * The output is printed from the AST alone, so edits to any node are reflected, but formatting is
- * not preserved: JavaScript is reformatted, attributes are separated by single spaces, and
- * shorthand attributes and implicit fragments are printed in their long form. A literal's `raw`
- * takes precedence over its `value`, so remove `raw` when changing `value`.
- *
- * When printing the root, comments in the frontmatter, scripts and expressions are kept.
- * Comments between attributes are dropped.
- *
- * The output is not validated: call `parse()` on it to check that it parses as intended.
+ * Prints a node returned by `parse()` back to `.astro` source. Formatting is not preserved.
  */
 export function serialize(node: Node): string {
 	if (typeof node?.type !== 'string') {
@@ -39,7 +29,7 @@ const astroVisitors: Record<string, (node: Node, context: Context) => void> = {
 		for (const child of node.body) context.visit(child);
 	},
 	AstroFrontmatter(node, context) {
-		// The parser represents a missing frontmatter as an empty one at offset 0.
+		// `parse()` returns a missing frontmatter as an empty one.
 		if (node.end <= node.start) return;
 		context.write('---');
 		context.newline();
@@ -50,7 +40,7 @@ const astroVisitors: Record<string, (node: Node, context: Context) => void> = {
 	},
 	AstroScript(node, context) {
 		if (node.program.body.length === 0) return context.visit(node.program);
-		// Put the code on its own lines, with `</script>` back at the element's indentation.
+		// Dedent so `</script>` lines up with `<script>`.
 		context.newline();
 		context.visit(node.program);
 		context.dedent();
@@ -64,7 +54,7 @@ const astroVisitors: Record<string, (node: Node, context: Context) => void> = {
 		context.write(`<!--${node.value}-->`);
 	},
 	JSXElement(node, context) {
-		// Close with the opening name, so renaming a tag or building one only needs `openingElement`.
+		// Close with the opening name, so renaming a tag only needs `openingElement`.
 		const { openingElement, children } = node;
 		context.visit(openingElement);
 		if (openingElement.selfClosing) return;
@@ -76,7 +66,7 @@ const astroVisitors: Record<string, (node: Node, context: Context) => void> = {
 		context.write('>');
 	},
 	JSXText(node, context) {
-		// Astro does not decode entities, so `value` is the text as written.
+		// Astro doesn't decode entities, so `value` is the source text.
 		context.write(node.value);
 	},
 	JSXAttribute(node, context) {
@@ -91,7 +81,6 @@ const astroVisitors: Record<string, (node: Node, context: Context) => void> = {
 	},
 };
 
-/** Node types that contain JavaScript, and so can contain comments, inside markup. */
 const JAVASCRIPT_IN_MARKUP = new Set([
 	'AstroFrontmatter',
 	'AstroScript',
@@ -101,11 +90,6 @@ const JAVASCRIPT_IN_MARKUP = new Set([
 	'JSXSpreadChild',
 ]);
 
-/**
- * Attaches each comment to the node it precedes, or else to the node it follows, among the
- * children of the innermost node containing it. Comments in markup, such as between attributes,
- * would print as text and are dropped.
- */
 function attachComments(root: Node | undefined) {
 	const leading = new Map<Node, Comment[]>();
 	const trailing = new Map<Node, Comment[]>();
@@ -122,6 +106,7 @@ function attachComments(root: Node | undefined) {
 		}
 
 		const isMarkup = /^(JSX|Astro)/.test(parent.type) && !JAVASCRIPT_IN_MARKUP.has(parent.type);
+		// esrap would print these as text.
 		if (isMarkup) continue;
 
 		const next = children.find((child) => comment.end <= child.start);
