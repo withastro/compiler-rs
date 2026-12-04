@@ -1,8 +1,12 @@
 import { type Context, print, type Visitors } from 'esrap';
 import tsx from 'esrap/languages/tsx';
-
-type Node = { type: string; [key: string]: any };
-type Comment = { type: 'Line' | 'Block'; value: string; start: number; end: number };
+import {
+	type Comment,
+	leadingComments,
+	danglingComments,
+	type Node,
+	trailingComments,
+} from './comments.js';
 
 /**
  * Prints a node returned by `parse()`, usually the root, back to `.astro` source.
@@ -12,8 +16,8 @@ type Comment = { type: 'Line' | 'Block'; value: string; start: number; end: numb
  * shorthand attributes and implicit fragments are printed in their long form. A literal's `raw`
  * takes precedence over its `value`, so remove `raw` when changing `value`.
  *
- * When printing the root, comments in the frontmatter, scripts and expressions are kept.
- * Comments between attributes are dropped.
+ * Comments are attached to nodes by `parse()`, so they follow a node when it is moved or printed
+ * on its own. Nodes built by hand, or an AST that went through `JSON.stringify()`, have none.
  *
  * The output is not validated: call `parse()` on it to check that it parses as intended.
  */
@@ -22,11 +26,10 @@ export function serialize(node: Node): string {
 		throw new TypeError('serialize() expects a node returned by parse()');
 	}
 
-	const { leading, trailing } = attachComments(node.type === 'AstroRoot' ? node : undefined);
 	const visitors = {
 		...tsx({
-			getLeadingComments: (node) => leading.get(node),
-			getTrailingComments: (node) => trailing.get(node),
+			getLeadingComments: (node) => leadingComments.get(node as Node),
+			getTrailingComments: (node) => trailingComments.get(node as Node),
 		}),
 		...astroVisitors,
 	} as Visitors;
@@ -44,15 +47,17 @@ const astroVisitors: Record<string, (node: Node, context: Context) => void> = {
 		context.write('---');
 		context.newline();
 		context.visit(node.program);
+		writeProgramEnd(node.program, context);
 		context.newline();
 		context.write('---');
 		context.newline();
 	},
 	AstroScript(node, context) {
-		if (node.program.body.length === 0) return context.visit(node.program);
+		if (node.program.body.length === 0 && !danglingComments.has(node.program)) return;
 		// Put the code on its own lines, with `</script>` back at the element's indentation.
 		context.newline();
 		context.visit(node.program);
+		writeProgramEnd(node.program, context);
 		context.dedent();
 		context.newline();
 		context.indent();
@@ -75,6 +80,21 @@ const astroVisitors: Record<string, (node: Node, context: Context) => void> = {
 		context.visit(openingElement.name);
 		context.write('>');
 	},
+	JSXOpeningElement(node, context) {
+		context.write('<');
+		context.visit(node.name);
+		if (node.typeArguments) context.visit(node.typeArguments);
+		for (const attribute of node.attributes) {
+			writeMarkupComments(attribute, context);
+			context.write(' ');
+			context.visit(attribute);
+		}
+		writeMarkupComments(node, context);
+		context.write(node.selfClosing ? ' />' : '>');
+	},
+	JSXEmptyExpression(node, context) {
+		for (const comment of danglingComments.get(node) ?? []) writeComment(comment, context);
+	},
 	JSXText(node, context) {
 		// Astro does not decode entities, so `value` is the text as written.
 		context.write(node.value);
@@ -91,61 +111,27 @@ const astroVisitors: Record<string, (node: Node, context: Context) => void> = {
 	},
 };
 
-/** Node types that contain JavaScript, and so can contain comments, inside markup. */
-const JAVASCRIPT_IN_MARKUP = new Set([
-	'AstroFrontmatter',
-	'AstroScript',
-	'JSXExpressionContainer',
-	'JSXEmptyExpression',
-	'JSXSpreadAttribute',
-	'JSXSpreadChild',
-]);
-
-/**
- * Attaches each comment to the node it precedes, or else to the node it follows, among the
- * children of the innermost node containing it. Comments in markup, such as between attributes,
- * would print as text and are dropped.
- */
-function attachComments(root: Node | undefined) {
-	const leading = new Map<Node, Comment[]>();
-	const trailing = new Map<Node, Comment[]>();
-	for (const comment of (root?.comments ?? []) as Comment[]) {
-		let parent = root as Node;
-		let children = childNodes(parent);
-		for (;;) {
-			const container = children.find(
-				(child) => child.start <= comment.start && comment.end <= child.end,
-			);
-			if (!container) break;
-			parent = container;
-			children = childNodes(container);
-		}
-
-		const isMarkup = /^(JSX|Astro)/.test(parent.type) && !JAVASCRIPT_IN_MARKUP.has(parent.type);
-		if (isMarkup) continue;
-
-		const next = children.find((child) => comment.end <= child.start);
-		const previous = children.filter((child) => child.end <= comment.start).pop();
-		if (next) add(leading, next, comment);
-		else if (previous) add(trailing, previous, comment);
-		else add(leading, parent, comment);
+function writeMarkupComments(node: Node, context: Context) {
+	for (const comment of danglingComments.get(node) ?? []) {
+		context.write(' {');
+		writeComment(comment, context);
+		context.write('}');
 	}
-	return { leading, trailing };
 }
 
-function childNodes(node: Node): Node[] {
-	const children: Node[] = [];
-	for (const [key, value] of Object.entries(node)) {
-		if (key === 'comments') continue;
-		for (const child of Array.isArray(value) ? value : [value]) {
-			if (typeof child?.type === 'string' && typeof child.start === 'number') children.push(child);
-		}
-	}
-	return children.sort((a, b) => a.start - b.start);
+function writeProgramEnd(program: Node, context: Context) {
+	const comments = danglingComments.get(program) ?? [];
+	comments.forEach((comment, i) => {
+		if (i > 0 || program.body.length > 0) context.newline();
+		context.write(commentText(comment));
+	});
 }
 
-function add(map: Map<Node, Comment[]>, node: Node, comment: Comment) {
-	const comments = map.get(node);
-	if (comments) comments.push(comment);
-	else map.set(node, [comment]);
+function writeComment(comment: Comment, context: Context) {
+	context.write(commentText(comment));
+	if (comment.type === 'Line') context.newline();
+}
+
+function commentText(comment: Comment) {
+	return comment.type === 'Block' ? `/*${comment.value}*/` : `//${comment.value}`;
 }
