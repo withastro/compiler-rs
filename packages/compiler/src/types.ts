@@ -10,6 +10,9 @@ export type {
 	StyleBlock,
 } from '@astrojs/compiler-binding';
 import type { CompileOptions, CompileResult } from '@astrojs/compiler-binding';
+import type { RootNode } from './ast.js';
+
+export type * from './ast.js';
 
 /** Severity level for a diagnostic message. */
 export type DiagnosticSeverity = 'error' | 'warning' | 'information' | 'hint';
@@ -111,7 +114,7 @@ export interface SourceMap {
 /** Result of parsing an Astro file into an AST. */
 export interface ParseResult {
 	/** The oxc AST in ESTree-compatible JSON format. */
-	ast: Record<string, any>;
+	ast: RootNode;
 	/** Diagnostic messages (parse errors, warnings). */
 	diagnostics: import('@astrojs/compiler-binding').DiagnosticMessage[];
 }

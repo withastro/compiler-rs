@@ -103,6 +103,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
+      - name: Check AST types match the pinned oxc
+        run: pnpm --filter @astrojs/compiler-rs run sync:ast-types --check
+
       - name: Build NAPI binding
         run: pnpm run build:napi
 

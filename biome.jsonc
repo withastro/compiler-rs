@@ -13,7 +13,8 @@
       "!crates/astro_napi/index.d.ts",
       "!crates/astro_napi/npm",
       "!crates/astro2tsx/index.d.ts",
-      "!crates/astro2tsx/npm"
+      "!crates/astro2tsx/npm",
+      "!packages/compiler/src/ast.generated.ts"
     ]
   },
   "vcs": {
