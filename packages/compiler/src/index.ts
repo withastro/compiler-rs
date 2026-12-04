@@ -57,7 +57,7 @@ export function transform(input: string, options?: TransformOptions): TransformR
 }
 
 export function parse(input: string): ParseResult {
-	return mapParseResult(parseAstroSync(input), input);
+	return mapParseResult(parseAstroSync(input));
 }
 
 export function convertToTSX(_input: string, _options: ConvertToTSXOptions): never {

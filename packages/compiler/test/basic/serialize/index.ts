@@ -41,10 +41,7 @@ const ROUND_TRIPS: [string, string][] = [
 	['HTML comments and doctypes', '<!-- a -->\n<!DOCTYPE html>'],
 	['entities', '<p title="&amp;">a &lt; b</p>'],
 	['non-ASCII and astral characters', '<p title="é😀">é😀 {a} 😀{b}</p>{c}'],
-	['comments in JavaScript', '---\n// a\nconst a = 1; // b\n// c\n---\n<p>{/* d */ e /* f */}</p>'],
-	['comments in markup', '<p>{/* a */}{// b\n\t}</p><a {/* c */} d {// e\n} />'],
-	['comments in scripts', '<script>\n\t// a\n\tlet b;\n</script><script>\n\t/* c */\n</script>'],
-	['a frontmatter of comments', '---\n// a\n/* b */\n---'],
+	['comments in JavaScript', '---\n// a\nconst a = 1;\n---\n<p>{/* b */ }{c /* d */}</p>'],
 ];
 
 describe('serialize', () => {
@@ -62,6 +59,10 @@ describe('serialize', () => {
 		assert.equal(roundTrip('<a {b} c=`d${e}` />'), '<a b={b} c={`d${e}`} />');
 		assert.equal(roundTrip('{ok && <a /><b />}'), '{ok && <><a /><b /></>}');
 		assert.equal(roundTrip('---\nconst a=1;let b\n---'), '---\nconst a = 1;\nlet b;\n---');
+	});
+
+	it('drops comments between attributes', () => {
+		assert.equal(roundTrip('<a {/* b */} c="d" />'), '<a c="d" />');
 	});
 
 	it('prints edited markup', () => {
@@ -104,16 +105,6 @@ describe('serialize', () => {
 		assert.equal(output, '<div>{b}</div><p>{a}</p>');
 	});
 
-	it('moves comments with their nodes', () => {
-		const source =
-			'---\n// about a\nconst a = 1;\nconst b = 2; // about b\n---\n<p {/* about a */} a="b" />';
-		const output = edit(source, (ast) => {
-			ast.frontmatter.program.body.reverse();
-			ast.body[0].openingElement.attributes = [];
-		});
-		assert.equal(output, '---\nconst b = 2; // about b\n\n// about a\nconst a = 1;\n---\n<p />');
-	});
-
 	it('removes the frontmatter', () => {
 		const source = '---\nconst a = 1;\n---\n<p>x</p>';
 		assert.equal(
@@ -127,10 +118,10 @@ describe('serialize', () => {
 	});
 
 	it('prints a subtree', () => {
-		const { ast } = parse('---\nconst a = 1;\n---\n<ul><li class="a">{a /* b */}</li></ul>');
+		const { ast } = parse('---\nconst a = 1;\n---\n<ul><li class="a">{a}</li></ul>');
 		const li = ast.body[0].children[0];
-		assert.equal(serialize(li), '<li class="a">{a /* b */}</li>');
-		assert.equal(serialize(li.children[0]), '{a /* b */}');
+		assert.equal(serialize(li), '<li class="a">{a}</li>');
+		assert.equal(serialize(li.children[0]), '{a}');
 	});
 
 	it('prints a hand-built AST', () => {

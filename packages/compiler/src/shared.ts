@@ -1,6 +1,5 @@
 import type { CompileOptions, CompileResult } from '@astrojs/compiler-binding';
 import { extractStylesSync } from '@astrojs/compiler-binding';
-import { attachComments } from './comments.js';
 import type {
 	AsyncTransformOptions,
 	ParseResult,
@@ -73,15 +72,16 @@ export function mapResult(
 /**
  * Map the NAPI `ParseResult` to the public `ParseResult`.
  *
- * Parses the AST JSON string into an object and attaches its comments to nodes for `serialize()`.
+ * The only transformation is parsing the AST JSON string into an object.
  */
-export function mapParseResult(
-	result: { ast: string; diagnostics: CompileResult['diagnostics'] },
-	source: string,
-): ParseResult {
-	const ast = JSON.parse(result.ast);
-	attachComments(ast, source);
-	return { ast, diagnostics: result.diagnostics };
+export function mapParseResult(result: {
+	ast: string;
+	diagnostics: CompileResult['diagnostics'];
+}): ParseResult {
+	return {
+		ast: JSON.parse(result.ast),
+		diagnostics: result.diagnostics,
+	};
 }
 
 // --- Style preprocessing ---

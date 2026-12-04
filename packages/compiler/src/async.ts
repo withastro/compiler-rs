@@ -54,7 +54,7 @@ export async function transform(
 }
 
 export async function parse(input: string): Promise<ParseResult> {
-	return mapParseResult(await parseAstro(input), input);
+	return mapParseResult(await parseAstro(input));
 }
 
 export async function convertToTSX(_input: string): Promise<never> {
