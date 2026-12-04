@@ -113,7 +113,8 @@ export interface CompileOptions {
    */
   transitionsAnimationURL?: string
   /**
-   * Whether to add source file and location annotations to eligible rendered elements.
+   * Whether to annotate generated code with the source file path.
+   * **Stub**: not yet implemented.
    *
    * @default false
    */
