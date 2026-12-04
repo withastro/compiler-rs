@@ -75,6 +75,9 @@ importers:
       '@astrojs/compiler-binding':
         specifier: workspace:*
         version: link:../../crates/astro_napi
+      esrap:
+        specifier: ^2.4.2
+        version: 2.4.2
     devDependencies:
       '@jridgewell/trace-mapping':
         specifier: ^0.3.16
@@ -1402,6 +1405,14 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
+  esrap@2.4.2:
+    resolution: {integrity: sha512-WpVZsWnSheHBy+fGrO/0duwnbe6ODZH1QyBbjupreSCJGojaBWRncrq+HVeIJ8eHQjEwSJg9hC4yPJyNVOrpqg==}
+    peerDependencies:
+      '@typescript-eslint/types': ^8.2.0
+    peerDependenciesMeta:
+      '@typescript-eslint/types':
+        optional: true
+
   fast-content-type-parse@3.0.0:
     resolution: {integrity: sha512-ZvLdcY8P+N8mGQJahJV5G4U88CSvT1rP8ApL6uETe88MBXrBHAkZlSEySdUlyztF7ccb+Znos3TFqaepHxdhBg==}
 
@@ -2672,6 +2683,10 @@ snapshots:
       '@esbuild/win32-ia32': 0.27.3
       '@esbuild/win32-x64': 0.27.3
     optional: true
+
+  esrap@2.4.2:
+    dependencies:
+      '@jridgewell/sourcemap-codec': 1.5.5
 
   fast-content-type-parse@3.0.0: {}
 

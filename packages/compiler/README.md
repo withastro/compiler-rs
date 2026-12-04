@@ -35,6 +35,20 @@ const result = parse(source);
 console.log(JSON.stringify(result.ast, null, 2));
 ```
 
+#### Print an AST back to `.astro`
+
+`serialize` prints an AST from `parse`, or any node in it, back to source.
+
+```js
+import { parse } from "@astrojs/compiler-rs";
+import { serialize } from "@astrojs/compiler-rs/utils";
+
+const { ast } = parse(source);
+ast.body[0].openingElement.attributes.pop();
+
+const code = serialize(ast);
+```
+
 ## Contributing
 
 **New contributors welcome!** Check out our [Contributors Guide](CONTRIBUTING.md) for help getting started.
