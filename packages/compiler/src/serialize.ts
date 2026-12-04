@@ -5,7 +5,7 @@ type Node = { type: string; [key: string]: any };
 type Comment = { type: 'Line' | 'Block'; value: string; start: number; end: number };
 
 /**
- * Prints a node returned by `parse()` back to `.astro` source. Formatting is not preserved.
+ * Prints a node returned by `parse()` back to `.astro` source.
  */
 export function serialize(node: Node): string {
 	if (typeof node?.type !== 'string') {
