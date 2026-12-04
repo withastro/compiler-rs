@@ -1,0 +1,36 @@
+---
+source: crates/astro2tsx/tests/snapshots.rs
+info:
+  has_parse_errors: false
+  frontmatter_status: Closed
+  frontmatter_source:
+    start: 0
+    end: 41
+  frontmatter:
+    start: 30
+    end: 66
+  body:
+    start: 81
+    end: 91
+  scripts: []
+  styles: []
+input_file: crates/astro2tsx/tests/fixtures/_238_props_namespace_import.astro
+---
+/* @jsxImportSource astro */
+
+
+import * as Props from './types';
+
+;{};<Fragment>
+
+<div />
+
+</Fragment>
+export default function Index(_props: Record<string, any>): any {}
+declare const Fragment: any;
+/**
+ * Astro global available in all contexts in .astro files
+ *
+ * [Astro documentation](https://docs.astro.build/reference/api-reference/#astro-global)
+*/
+declare const Astro: Readonly<import('astro').AstroGlobal<Record<string, any>, typeof Index>>;

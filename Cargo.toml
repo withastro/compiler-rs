@@ -17,20 +17,20 @@ astro_codegen = { path = "crates/astro_codegen" }
 # All must come from the same git source to avoid duplicate crate issues.
 # Crates with Astro-specific changes: oxc_ast, oxc_ast_visit, oxc_codegen, oxc_parser, oxc_span
 # Crates without changes (but must match source): oxc_allocator, oxc_data_structures, oxc_diagnostics, oxc_syntax
-oxc_allocator = { git = "https://github.com/withastro/oxc", rev = "e5e100abf1afb9a79ae22f97de32befe4b925d5d" }
-oxc_ast = { git = "https://github.com/withastro/oxc", rev = "e5e100abf1afb9a79ae22f97de32befe4b925d5d" }
-oxc_estree = { git = "https://github.com/withastro/oxc", rev = "e5e100abf1afb9a79ae22f97de32befe4b925d5d" }
-oxc_ast_visit = { git = "https://github.com/withastro/oxc", rev = "e5e100abf1afb9a79ae22f97de32befe4b925d5d" }
-oxc_codegen = { git = "https://github.com/withastro/oxc", rev = "e5e100abf1afb9a79ae22f97de32befe4b925d5d", default-features = false }
-oxc_data_structures = { git = "https://github.com/withastro/oxc", rev = "e5e100abf1afb9a79ae22f97de32befe4b925d5d" }
-oxc_diagnostics = { git = "https://github.com/withastro/oxc", rev = "e5e100abf1afb9a79ae22f97de32befe4b925d5d" }
-oxc_parser = { git = "https://github.com/withastro/oxc", rev = "e5e100abf1afb9a79ae22f97de32befe4b925d5d", features = [
+oxc_allocator = { git = "https://github.com/withastro/oxc", rev = "fda989c19c36a48628b480759c49b62e2a59892c" }
+oxc_ast = { git = "https://github.com/withastro/oxc", rev = "fda989c19c36a48628b480759c49b62e2a59892c" }
+oxc_estree = { git = "https://github.com/withastro/oxc", rev = "fda989c19c36a48628b480759c49b62e2a59892c" }
+oxc_ast_visit = { git = "https://github.com/withastro/oxc", rev = "fda989c19c36a48628b480759c49b62e2a59892c" }
+oxc_codegen = { git = "https://github.com/withastro/oxc", rev = "fda989c19c36a48628b480759c49b62e2a59892c", default-features = false }
+oxc_data_structures = { git = "https://github.com/withastro/oxc", rev = "fda989c19c36a48628b480759c49b62e2a59892c" }
+oxc_diagnostics = { git = "https://github.com/withastro/oxc", rev = "fda989c19c36a48628b480759c49b62e2a59892c" }
+oxc_parser = { git = "https://github.com/withastro/oxc", rev = "fda989c19c36a48628b480759c49b62e2a59892c", features = [
   "regular_expression",
 ] }
-oxc_semantic = { git = "https://github.com/withastro/oxc", rev = "e5e100abf1afb9a79ae22f97de32befe4b925d5d" }
-oxc_span = { git = "https://github.com/withastro/oxc", rev = "e5e100abf1afb9a79ae22f97de32befe4b925d5d" }
-oxc_syntax = { git = "https://github.com/withastro/oxc", rev = "e5e100abf1afb9a79ae22f97de32befe4b925d5d" }
-oxc_transformer = { git = "https://github.com/withastro/oxc", rev = "e5e100abf1afb9a79ae22f97de32befe4b925d5d" }
+oxc_semantic = { git = "https://github.com/withastro/oxc", rev = "fda989c19c36a48628b480759c49b62e2a59892c" }
+oxc_span = { git = "https://github.com/withastro/oxc", rev = "fda989c19c36a48628b480759c49b62e2a59892c" }
+oxc_syntax = { git = "https://github.com/withastro/oxc", rev = "fda989c19c36a48628b480759c49b62e2a59892c" }
+oxc_transformer = { git = "https://github.com/withastro/oxc", rev = "fda989c19c36a48628b480759c49b62e2a59892c" }
 oxc_sourcemap = "6.0.1"
 
 biome_diagnostics = { git = "https://github.com/biomejs/biome", rev = "4eadd575d6890a785998279193ceeff9d3098850" }
@@ -45,10 +45,10 @@ biome_string_case = { git = "https://github.com/biomejs/biome", rev = "4eadd575d
 biome_unicode_table = { git = "https://github.com/biomejs/biome", rev = "4eadd575d6890a785998279193ceeff9d3098850" }
 
 # NAPI
-napi = { version = "=3.8.3" }
-napi-build = "=2.3.1"
-napi-derive = "=3.5.2"
-napi-derive-backend = "=5.0.2"
+napi = { version = "=3.16.3" }
+napi-build = "=2.7.0"
+napi-derive = "=3.7.2"
+napi-derive-backend = "=8.0.0"
 
 # External
 cow-utils = "0.1.3"

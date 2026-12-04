@@ -3,3 +3,11 @@ rustflags = ["-C", "target-feature=+crt-static"]
 
 [target.i686-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# The `cc` version in Cargo.lock passes no `-march` for x86_64 Linux, so C
+# dependencies such as mimalloc get the system compiler's default, which emits
+# BMI2 (x86-64-v3) instructions on the GitHub Actions `ubuntu-latest` image and
+# crashes CPUs without them. See https://github.com/withastro/compiler-rs/issues/220
+[env]
+CFLAGS_x86_64_unknown_linux_gnu = "-march=x86-64"
+CXXFLAGS_x86_64_unknown_linux_gnu = "-march=x86-64"
