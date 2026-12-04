@@ -1,5 +1,12 @@
 # @astrojs/astro2tsx
 
+## 0.1.6
+
+### Patch Changes
+
+- 35c6216: Updates Astro’s `oxc` fork, which fixes `parse()` returning invalid JSON for escaped tag and attribute names, and implicit fragments in expressions spanning the surrounding whitespace and closing `}`
+- 477333c: Fixes generated TSX that failed to type-check when a component imported a value or namespace under the name `Props`, such as `import Props from './Props.astro'` or `import * as Props from './types'`. Only named imports and `type` default imports of `Props` are used as the props type now. Other bindings fall back to `Record<string, any>`.
+
 ## 0.1.5
 
 ### Patch Changes
