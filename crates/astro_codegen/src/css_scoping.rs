@@ -4,9 +4,10 @@
 //! compiler's behavior. lightningcss parses the stylesheet; scoping runs as a visitor pass.
 //!
 //! `:global()` needs special handling: with CSS modules mode off it parses as an opaque
-//! `CustomFunction`, so a pre-pass re-parses its argument into a `PseudoClass::Global` and
-//! hoists any leading combinator (`:global(> *)`) out before the scope pass.
+//! `CustomFunction`, so each selector list first re-parses its argument into a
+//! `PseudoClass::Global` and hoists any leading combinator (`:global(> *)`) out before scoping.
 
+use std::borrow::Borrow;
 use std::convert::Infallible;
 
 use lightningcss::printer::{Printer, PrinterOptions};
@@ -33,22 +34,14 @@ fn parser_options<'a>() -> ParserOptions<'a> {
 }
 
 /// Normalize `:global()` custom functions and hoist leading combinators inside them.
-struct GlobalSelectorVisitor;
-
-impl<'i> Visitor<'i> for GlobalSelectorVisitor {
-    type Error = Infallible;
-
-    fn visit_types(&self) -> VisitTypes {
-        visit_types!(SELECTORS)
-    }
-
-    fn visit_selector_list(&mut self, selectors: &mut SelectorList<'i>) -> Result<(), Self::Error> {
-        // Rebuild the rule's top-level selector list, expanding any `:global()` that wraps a
-        // selector list into one selector per item (`.x :global(ul, ol)` becomes the two
-        // selectors `.x :global(ul)` and `.x :global(ol)`).
-        let expanded = normalize_global_selectors(&selectors.0, hoist_global_leading_combinators);
-        selectors.0 = expanded.into();
-        Ok(())
+///
+/// Rebuilds a rule's top-level selector list, expanding any `:global()` that wraps a selector
+/// list into one selector per item (`.x :global(ul, ol)` becomes the two selectors
+/// `.x :global(ul)` and `.x :global(ol)`).
+fn normalize_global_selector_list(selectors: &mut SelectorList<'_>) {
+    if selectors.0.iter().any(selector_contains_global) {
+        selectors.0 =
+            normalize_global_selectors(&selectors.0, hoist_global_leading_combinators).into();
     }
 }
 
@@ -87,8 +80,15 @@ fn expand_global_selector_lists<'i>(selector: &Selector<'i>) -> Vec<Selector<'i>
     let per_component: Vec<Vec<Component<'i>>> =
         flat.into_iter().map(normalize_component_options).collect();
 
-    let mut combos: Vec<Vec<Component<'i>>> = vec![Vec::new()];
-    for options in per_component {
+    let mut combos: Vec<Vec<Component<'i>>> = vec![Vec::with_capacity(per_component.len())];
+    for mut options in per_component {
+        if options.len() == 1 {
+            let option = options.pop().unwrap();
+            for combo in &mut combos {
+                combo.push(option.clone());
+            }
+            continue;
+        }
         let mut next = Vec::with_capacity(combos.len() * options.len());
         for prefix in &combos {
             for option in &options {
@@ -383,8 +383,7 @@ fn token_list_to_css(tokens: &TokenList<'_>) -> String {
 }
 
 fn hoist_global_leading_combinators<'i>(selector: &mut Selector<'i>) {
-    let flat = hoisted_global_components(selector);
-    if !flat.is_empty() {
+    if let Some(flat) = hoisted_global_components(selector) {
         *selector = flat.into();
     }
 }
@@ -392,7 +391,8 @@ fn hoist_global_leading_combinators<'i>(selector: &mut Selector<'i>) {
 /// A functional pseudo-class argument has no preceding compound for a hoisted combinator to
 /// attach to, so it is anchored to `:scope` (`:has(:global(> .a))` → `:has(:scope > .a)`).
 fn hoist_nested_global_leading_combinators<'i>(selector: &mut Selector<'i>) {
-    let mut flat = hoisted_global_components(selector);
+    let mut flat = hoisted_global_components(selector)
+        .unwrap_or_else(|| flatten_selector_parse_order(selector));
     if matches!(flat.first(), Some(Component::Combinator(_))) {
         flat.insert(0, Component::Scope);
     }
@@ -401,11 +401,17 @@ fn hoist_nested_global_leading_combinators<'i>(selector: &mut Selector<'i>) {
     }
 }
 
-fn hoisted_global_components<'i>(selector: &mut Selector<'i>) -> Vec<Component<'i>> {
+/// Returns `None` when no `:global()` in the selector starts with a combinator.
+fn hoisted_global_components<'i>(selector: &mut Selector<'i>) -> Option<Vec<Component<'i>>> {
+    let mut has_leading_combinator = false;
     for component in selector.iter_mut_raw_match_order() {
         if let Component::NonTSPseudoClass(PseudoClass::Global { selector: inner }) = component {
             hoist_global_leading_combinators(inner);
+            has_leading_combinator |= starts_with_tree_combinator(inner);
         }
+    }
+    if !has_leading_combinator {
+        return None;
     }
 
     let mut flat = flatten_selector_parse_order(selector);
@@ -439,7 +445,16 @@ fn hoisted_global_components<'i>(selector: &mut Selector<'i>) -> Vec<Component<'
         index += 1;
     }
 
-    flat
+    Some(flat)
+}
+
+/// Selectors store compounds right to left, so a leading combinator is the last component.
+fn starts_with_tree_combinator(selector: &Selector<'_>) -> bool {
+    selector
+        .iter_raw_match_order()
+        .last()
+        .and_then(Component::as_combinator)
+        .is_some_and(|combinator| combinator.is_tree_combinator())
 }
 
 fn split_selector_leading_combinator<'i>(
@@ -470,14 +485,14 @@ fn flatten_selector_parse_order<'i>(selector: &Selector<'i>) -> Vec<Component<'i
         {
             flat.push(Component::Combinator(combinator));
         }
-        flat.extend(compound);
+        flat.extend(compound.iter().cloned());
     }
     flat
 }
 
-fn split_into_compounds<'i>(
-    selector: &Selector<'i>,
-) -> impl Iterator<Item = (Option<Combinator>, Vec<Component<'i>>)> {
+fn split_into_compounds<'a, 'i>(
+    selector: &'a Selector<'i>,
+) -> impl Iterator<Item = (Option<Combinator>, &'a [Component<'i>])> {
     let raw_slice = selector.iter_raw_match_order().as_slice();
     let mut combinators = selector
         .iter_raw_match_order()
@@ -488,7 +503,7 @@ fn split_into_compounds<'i>(
 
     compound_slices.enumerate().map(move |(index, compound)| {
         let combinator = if index == 0 { None } else { combinators.next() };
-        (combinator, compound.to_vec())
+        (combinator, compound)
     })
 }
 
@@ -516,33 +531,55 @@ pub fn scope_css(css: &str, scope: &str, strategy: ScopedStyleStrategy) -> Strin
         Err(_) => return css.to_string(),
     };
 
-    let mut global_visitor = GlobalSelectorVisitor;
-    let _ = stylesheet.visit(&mut global_visitor);
-
-    let mut visitor = ScopeVisitor { scope, strategy };
+    let mut visitor = ScopeVisitor {
+        scope: scope_component(scope, strategy),
+        emitted_global_universal: false,
+    };
     let _ = stylesheet.visit(&mut visitor);
 
     // Print — no minification, that's handled elsewhere in the pipeline.
     // Any remaining `PseudoClass::Global { selector }` nodes will have their `:global()`
     // wrapper stripped by the printer (it serializes the inner selector directly).
-    let result = stylesheet
-        .to_css(PrinterOptions::default())
-        .unwrap_or_else(|_| lightningcss::stylesheet::ToCssResult {
-            code: css.to_string(),
-            exports: None,
-            references: None,
-            dependencies: None,
-        });
+    let Ok(result) = stylesheet.to_css(PrinterOptions::default()) else {
+        return css.to_string();
+    };
 
-    restore_printable_global_universal(&result.code)
+    if visitor.emitted_global_universal {
+        restore_printable_global_universal(&result.code)
+    } else {
+        result.code
+    }
 }
 
-struct ScopeVisitor<'a> {
-    scope: &'a str,
-    strategy: ScopedStyleStrategy,
+/// The component injected into scoped compounds.
+fn scope_component<'i>(scope: &str, strategy: ScopedStyleStrategy) -> Component<'i> {
+    match strategy {
+        ScopedStyleStrategy::Where => {
+            // :where(.astro-XXXX)
+            let class_component = Component::Class(Ident(format!("astro-{scope}").into()));
+            Component::Where(Box::new([vec![class_component].into()]))
+        }
+        ScopedStyleStrategy::Class => {
+            // .astro-XXXX
+            Component::Class(Ident(format!("astro-{scope}").into()))
+        }
+        ScopedStyleStrategy::Attribute => {
+            // [data-astro-cid-XXXX]
+            let attr_name: CowArcStr<'i> = format!("data-astro-cid-{scope}").into();
+            Component::AttributeInNoNamespaceExists {
+                local_name: Ident(attr_name.clone()),
+                local_name_lower: Ident(attr_name),
+            }
+        }
+    }
 }
 
-impl<'i> Visitor<'i> for ScopeVisitor<'_> {
+struct ScopeVisitor<'i> {
+    scope: Component<'i>,
+    emitted_global_universal: bool,
+}
+
+impl<'i> Visitor<'i> for ScopeVisitor<'i> {
     type Error = Infallible;
 
     fn visit_types(&self) -> VisitTypes {
@@ -550,72 +587,47 @@ impl<'i> Visitor<'i> for ScopeVisitor<'_> {
     }
 
     fn visit_selector_list(&mut self, selectors: &mut SelectorList<'i>) -> Result<(), Self::Error> {
-        let new_selectors: Vec<Selector<'i>> = selectors
-            .0
-            .iter()
-            .flat_map(|selector| self.scope_selector(selector))
-            .collect();
-
-        selectors.0 = new_selectors.into();
+        normalize_global_selector_list(selectors);
+        let mut scoped = Vec::with_capacity(selectors.0.len());
+        for selector in &selectors.0 {
+            scoped.extend(self.scope_selector(selector));
+        }
+        selectors.0 = scoped.into();
         Ok(())
     }
 }
 
-impl ScopeVisitor<'_> {
-    fn scope_component<'i>(&self) -> Component<'i> {
-        match self.strategy {
-            ScopedStyleStrategy::Where => {
-                // :where(.astro-XXXX)
-                let class_component =
-                    Component::Class(Ident(format!("astro-{}", self.scope).into()));
-                let inner_selector: Selector<'i> = vec![class_component].into();
-                Component::Where(Box::new([inner_selector]))
-            }
-            ScopedStyleStrategy::Class => {
-                // .astro-XXXX
-                Component::Class(Ident(format!("astro-{}", self.scope).into()))
-            }
-            ScopedStyleStrategy::Attribute => {
-                // [data-astro-cid-XXXX]
-                let attr_name: CowArcStr<'i> = format!("data-astro-cid-{}", self.scope).into();
-                Component::AttributeInNoNamespaceExists {
-                    local_name: Ident(attr_name.clone()),
-                    local_name_lower: Ident(attr_name),
-                }
-            }
-        }
-    }
+/// A compound selector in parse order, borrowing its components from the selector.
+type Compound<'a, 'i> = Vec<&'a Component<'i>>;
 
-    /// Scope a single selector, potentially returning multiple selectors.
-    fn scope_selector<'i>(&self, selector: &Selector<'i>) -> Vec<Selector<'i>> {
-        let compounds = split_into_compounds(selector);
-        let merged = self.merge_pseudo_element_compounds(compounds);
+impl<'i> ScopeVisitor<'i> {
+    /// Scope a single selector, or drop it if it has no components.
+    fn scope_selector(&mut self, selector: &Selector<'i>) -> Option<Selector<'i>> {
+        let compounds = merge_pseudo_element_compounds(split_into_compounds(selector));
 
         // Selectors that only reference `&` from inside `:is()`/`:where()`/`:not()`/`:has()`
         // have no top-level nesting to scope against — leaving them untouched avoids
         // injecting a redundant scope next to the hidden parent reference.
-        let has_top_level_nesting = merged
+        let has_top_level_nesting = compounds
             .iter()
             .any(|(_, compound)| compound.iter().any(|c| matches!(c, Component::Nesting)));
-        let has_any_nesting = merged
+        let has_any_nesting = compounds
             .iter()
-            .any(|(_, compound)| compound.iter().any(component_contains_nesting));
+            .any(|(_, compound)| compound.iter().any(|c| component_contains_nesting(c)));
         if has_any_nesting && !has_top_level_nesting {
-            return vec![selector.clone()];
+            return Some(selector.clone());
         }
 
-        let mut result_components: Vec<Component<'i>> = Vec::new();
-
-        let starts_with_bare_nesting = merged
+        let starts_with_bare_nesting = compounds
             .first()
-            .map(|(_, compound)| compound.len() == 1 && matches!(compound[0], Component::Nesting))
-            .unwrap_or(false);
+            .is_some_and(|(_, compound)| matches!(compound[..], [Component::Nesting]));
 
-        for (i, (combinator, compound)) in merged.iter().enumerate() {
+        let mut components = Vec::with_capacity(selector.len() + compounds.len());
+        for (i, (combinator, compound)) in compounds.iter().enumerate() {
             if i > 0
                 && let Some(combinator) = combinator
             {
-                result_components.push(Component::Combinator(*combinator));
+                components.push(Component::Combinator(*combinator));
             }
 
             // Skip scope injection for compounds that follow the leading bare `&` via a
@@ -625,96 +637,40 @@ impl ScopeVisitor<'_> {
                 && matches!(combinator, Some(Combinator::Descendant));
 
             if skip_scope {
-                result_components.extend(compound.iter().cloned());
+                components.extend(compound.iter().map(|&c| c.clone()));
             } else {
-                let scoped = self.scope_compound(compound);
-                result_components.extend(scoped);
+                self.scope_compound(compound, &mut components);
             }
         }
 
-        if result_components.is_empty() {
-            return vec![];
+        if components.is_empty() {
+            return None;
         }
-
-        vec![result_components.into()]
+        Some(components.into())
     }
 
-    /// Merge pseudo-element compounds back into the preceding compound.
-    ///
-    /// `Combinator::PseudoElement`, `Combinator::Part`, and `Combinator::SlotAssignment`
-    /// are all internal markers (not real CSS combinators) that parcel_selectors emits
-    /// to the left of `::before`/`::after`, `::part(...)`, and `::slotted(...)`
-    /// respectively. All three serialize as the empty string and must be re-attached
-    /// to the preceding compound so scoping treats e.g. `.x::part(y)` as one unit.
-    fn merge_pseudo_element_compounds<'i>(
-        &self,
-        compounds: impl Iterator<Item = (Option<Combinator>, Vec<Component<'i>>)>,
-    ) -> Vec<(Option<Combinator>, Vec<Component<'i>>)> {
-        let mut result: Vec<(Option<Combinator>, Vec<Component<'i>>)> = Vec::new();
-
-        for (combinator, compound) in compounds {
-            if matches!(
-                combinator,
-                Some(Combinator::PseudoElement | Combinator::Part | Combinator::SlotAssignment)
-            ) {
-                if let Some(last) = result.last_mut() {
-                    last.1.extend(compound);
-                } else {
-                    result.push((combinator, compound));
-                }
-            } else {
-                result.push((combinator, compound));
-            }
-        }
-
-        result
-    }
-
-    /// Scope a single compound selector, returning the scoped components.
-    fn scope_compound<'i>(&self, compound: &[Component<'i>]) -> Vec<Component<'i>> {
+    /// Scope a single compound selector, appending the scoped components to `out`.
+    fn scope_compound(&mut self, compound: &[&Component<'i>], out: &mut Vec<Component<'i>>) {
         if compound.is_empty() {
-            return vec![];
+            return;
         }
 
-        if self.has_nesting(compound) {
-            return self.scope_nesting_compound(compound);
-        }
-
-        if self.is_global_compound(compound) {
-            return self.process_global_compound(compound);
-        }
-
-        // `:root` is never scoped
-        if compound.len() == 1 && matches!(&compound[0], Component::Root) {
-            return compound.to_vec();
-        }
-
-        // `body`/`html` are never scoped at the compound level
-        if self.is_body_or_html(compound) {
-            return compound.to_vec();
-        }
-
-        self.inject_scope_into_compound(compound)
-    }
-
-    fn has_nesting(&self, compound: &[Component<'_>]) -> bool {
-        compound.iter().any(|c| matches!(c, Component::Nesting))
-    }
-
-    fn is_global_compound(&self, compound: &[Component<'_>]) -> bool {
-        compound
+        // `&` already carries scope via the parent rule, so a compound containing `&` is kept
+        // unchanged — re-injecting scope here would require the parent element to carry the
+        // scope class, which descendants don't always do.
+        if compound.iter().any(|c| matches!(c, Component::Nesting)) {
+            out.extend(compound.iter().map(|&c| c.clone()));
+        } else if compound
             .iter()
             .any(|c| matches!(c, Component::NonTSPseudoClass(PseudoClass::Global { .. })))
-    }
-
-    fn is_body_or_html(&self, compound: &[Component<'_>]) -> bool {
-        compound.iter().any(|c| match c {
-            Component::LocalName(local) => {
-                let name = local.name.0.as_ref();
-                name == "body" || name == "html"
-            }
-            _ => false,
-        })
+        {
+            self.process_global_compound(compound, out);
+        } else if matches!(compound, [Component::Root]) || is_body_or_html(compound) {
+            // `:root`, `body` and `html` are never scoped at the compound level.
+            out.extend(compound.iter().map(|&c| c.clone()));
+        } else {
+            self.inject_scope_into_compound(compound, out);
+        }
     }
 
     /// Expand a `:global()` inner selector, preserving `*` when functional pseudos follow.
@@ -722,34 +678,23 @@ impl ScopeVisitor<'_> {
     /// `trailing_sibling_pseudos` covers the sibling form (`:global(*):nth-child(2n)`).
     /// Pseudos inside the `:global()` argument are handled from `selector` directly
     /// (`:global(*:nth-child(2n))`).
-    fn expand_global_inner<'i>(
+    fn expand_global_inner(
+        &mut self,
         selector: &Selector<'i>,
-        trailing_sibling_pseudos: &[Component<'i>],
+        trailing_sibling_pseudos: &[&Component<'i>],
     ) -> Vec<Component<'i>> {
-        let flat = flatten_selector_parse_order(selector);
-        if matches!(flat.first(), Some(Component::ExplicitUniversalType))
-            && (flat.len() > 1 || !trailing_sibling_pseudos.is_empty())
-            && flat[1..]
+        let mut result = flatten_selector_parse_order(selector);
+        if matches!(result.first(), Some(Component::ExplicitUniversalType))
+            && (result.len() > 1 || !trailing_sibling_pseudos.is_empty())
+            && result[1..]
                 .iter()
                 .all(|component| is_pseudo_class(component) || is_pseudo_element(component))
         {
-            let mut result = vec![Self::printable_global_universal()];
-            result.extend(flat.into_iter().skip(1));
-            result.extend(trailing_sibling_pseudos.iter().cloned());
-            return result;
+            result[0] = printable_global_universal();
+            self.emitted_global_universal = true;
         }
-
-        let mut result = flat;
-        result.extend(trailing_sibling_pseudos.iter().cloned());
+        result.extend(trailing_sibling_pseudos.iter().map(|&c| c.clone()));
         result
-    }
-
-    /// Emits the marker as a pseudo-class — lightningcss keeps it before a functional pseudo,
-    /// whereas it would drop a bare `*`. Restored to `*` after printing.
-    fn printable_global_universal<'i>() -> Component<'i> {
-        Component::NonTSPseudoClass(PseudoClass::Custom {
-            name: GLOBAL_UNIVERSAL_MARKER_NAME.into(),
-        })
     }
 
     /// Process a compound that contains :global() — strip the wrapper and return
@@ -760,14 +705,18 @@ impl ScopeVisitor<'_> {
     /// has been seen, any following type/class/id/attribute selector belongs to the global
     /// compound and stays unscoped (`:global(a)[role="button"]` → `a[role="button"]`,
     /// `:global(a).cls` → `a.cls`).
-    fn process_global_compound<'i>(&self, compound: &[Component<'i>]) -> Vec<Component<'i>> {
+    fn process_global_compound(
+        &mut self,
+        compound: &[&Component<'i>],
+        out: &mut Vec<Component<'i>>,
+    ) {
         let mut result = Vec::new();
         let mut has_leading_local = false;
         let mut seen_global = false;
         let mut index = 0;
 
         while index < compound.len() {
-            let component = &compound[index];
+            let component = compound[index];
             if let Component::NonTSPseudoClass(PseudoClass::Global { selector }) = component {
                 seen_global = true;
                 let trailing_end = compound[index + 1..]
@@ -777,7 +726,7 @@ impl ScopeVisitor<'_> {
                     })
                     .count();
                 let trailing = &compound[index + 1..index + 1 + trailing_end];
-                result.extend(Self::expand_global_inner(selector, trailing));
+                result.extend(self.expand_global_inner(selector, trailing));
                 index += 1 + trailing_end;
                 continue;
             }
@@ -786,61 +735,50 @@ impl ScopeVisitor<'_> {
             // pseudo-elements (e.g. `::after` in `:global(.fallback)::after`, or
             // `::part(x)` / `::slotted(x)`) attach to the content extracted from
             // :global() and must NOT trigger scoping.
-            if is_pseudo_class(component) || is_pseudo_element(component) {
-                result.push(component.clone());
-                index += 1;
-                continue;
-            }
-
+            //
             // A leading local part (before any `:global()`) is what gets scoped. A local part
             // after a `:global()` is a suffix on the global compound and stays unscoped.
-            if !seen_global {
+            if !seen_global && !is_pseudo_class(component) && !is_pseudo_element(component) {
                 has_leading_local = true;
             }
             result.push(component.clone());
             index += 1;
         }
 
-        // After expanding :global(), check if the result contains body/html — if so, no scoping
-        if self.is_body_or_html(&result) {
-            return result;
+        // Scope only when there was a leading local part (e.g., `.class:global(.bar)`), and
+        // never when the expanded compound contains body/html.
+        if has_leading_local && !is_body_or_html(&result) {
+            self.inject_scope_into_compound(&result, out);
+        } else {
+            out.extend(result);
         }
-
-        // Scope only when there was a leading local part (e.g., `.class:global(.bar)`).
-        if has_leading_local {
-            return self.inject_scope_into_compound(&result);
-        }
-
-        result
     }
 
-    /// `&` already carries scope via the parent rule, so a compound containing
-    /// `&` is returned unchanged — re-injecting scope here would require the
-    /// parent element to carry the scope class, which descendants don't always do.
-    fn scope_nesting_compound<'i>(&self, compound: &[Component<'i>]) -> Vec<Component<'i>> {
-        compound.to_vec()
-    }
-
-    /// Inject the scope component into a compound selector.
-    fn inject_scope_into_compound<'i>(&self, compound: &[Component<'i>]) -> Vec<Component<'i>> {
-        let scope_component = self.scope_component();
-        let mut result = Vec::new();
+    /// Inject the scope component into a compound selector, appending the result to `out`.
+    fn inject_scope_into_compound<C: Borrow<Component<'i>>>(
+        &self,
+        compound: &[C],
+        out: &mut Vec<Component<'i>>,
+    ) {
+        let scope_component = &self.scope;
         let mut scoped = false;
 
-        let only_pseudo = compound
-            .iter()
-            .all(|c| is_pseudo_class(c) || is_pseudo_element(c));
+        let only_pseudo = compound.iter().all(|c| {
+            let c = c.borrow();
+            is_pseudo_class(c) || is_pseudo_element(c)
+        });
 
         for (i, component) in compound.iter().enumerate() {
+            let component = component.borrow();
             match component {
                 Component::ExplicitUniversalType => {
                     // `*` — replace with scope
-                    result.push(scope_component.clone());
+                    out.push(scope_component.clone());
                     scoped = true;
                 }
                 Component::LocalName(_) | Component::Class(_) | Component::ID(_) => {
-                    result.push(component.clone());
-                    push_scope_if_unscoped(&mut result, &mut scoped, &scope_component);
+                    out.push(component.clone());
+                    push_scope_if_unscoped(out, &mut scoped, scope_component);
                 }
                 Component::AttributeInNoNamespaceExists { .. }
                 | Component::AttributeInNoNamespace { .. }
@@ -848,28 +786,71 @@ impl ScopeVisitor<'_> {
                 | Component::PseudoElement(_)
                 | Component::Part(_)
                 | Component::Slotted(_) => {
-                    push_scope_if_unscoped(&mut result, &mut scoped, &scope_component);
-                    result.push(component.clone());
+                    push_scope_if_unscoped(out, &mut scoped, scope_component);
+                    out.push(component.clone());
                 }
                 Component::Root => {
-                    result.push(component.clone());
+                    out.push(component.clone());
                     scoped = true;
                 }
                 _ => {
                     if only_pseudo && i == 0 {
-                        push_scope_if_unscoped(&mut result, &mut scoped, &scope_component);
+                        push_scope_if_unscoped(out, &mut scoped, scope_component);
                     }
-                    result.push(component.clone());
+                    out.push(component.clone());
                 }
             }
         }
 
         if !scoped {
-            result.push(scope_component);
+            out.push(scope_component.clone());
         }
-
-        result
     }
+}
+
+/// Merge pseudo-element compounds back into the preceding compound.
+///
+/// `Combinator::PseudoElement`, `Combinator::Part`, and `Combinator::SlotAssignment`
+/// are all internal markers (not real CSS combinators) that parcel_selectors emits
+/// to the left of `::before`/`::after`, `::part(...)`, and `::slotted(...)`
+/// respectively. All three serialize as the empty string and must be re-attached
+/// to the preceding compound so scoping treats e.g. `.x::part(y)` as one unit.
+fn merge_pseudo_element_compounds<'a, 'i>(
+    compounds: impl Iterator<Item = (Option<Combinator>, &'a [Component<'i>])>,
+) -> Vec<(Option<Combinator>, Compound<'a, 'i>)> {
+    let mut result: Vec<(Option<Combinator>, Compound<'a, 'i>)> = Vec::new();
+
+    for (combinator, compound) in compounds {
+        let is_pseudo_element = matches!(
+            combinator,
+            Some(Combinator::PseudoElement | Combinator::Part | Combinator::SlotAssignment)
+        );
+        if is_pseudo_element && let Some((_, last)) = result.last_mut() {
+            last.extend(compound);
+        } else {
+            result.push((combinator, compound.iter().collect()));
+        }
+    }
+
+    result
+}
+
+/// Emits the marker as a pseudo-class — lightningcss keeps it before a functional pseudo,
+/// whereas it would drop a bare `*`. Restored to `*` after printing.
+fn printable_global_universal<'i>() -> Component<'i> {
+    Component::NonTSPseudoClass(PseudoClass::Custom {
+        name: GLOBAL_UNIVERSAL_MARKER_NAME.into(),
+    })
+}
+
+fn is_body_or_html<'i, C: Borrow<Component<'i>>>(compound: &[C]) -> bool {
+    compound.iter().any(|c| match c.borrow() {
+        Component::LocalName(local) => {
+            let name = local.name.0.as_ref();
+            name == "body" || name == "html"
+        }
+        _ => false,
+    })
 }
 
 fn push_scope_if_unscoped<'i>(
