@@ -31,7 +31,7 @@ oxc_semantic = { git = "https://github.com/withastro/oxc", rev = "fda989c19c36a4
 oxc_span = { git = "https://github.com/withastro/oxc", rev = "fda989c19c36a48628b480759c49b62e2a59892c" }
 oxc_syntax = { git = "https://github.com/withastro/oxc", rev = "fda989c19c36a48628b480759c49b62e2a59892c" }
 oxc_transformer = { git = "https://github.com/withastro/oxc", rev = "fda989c19c36a48628b480759c49b62e2a59892c" }
-oxc_sourcemap = "6.0.1"
+oxc_sourcemap = "11.0.0"
 
 biome_diagnostics = { git = "https://github.com/biomejs/biome", rev = "4eadd575d6890a785998279193ceeff9d3098850" }
 biome_html_parser = { git = "https://github.com/biomejs/biome", rev = "4eadd575d6890a785998279193ceeff9d3098850" }
