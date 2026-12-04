@@ -37,7 +37,7 @@ console.log(JSON.stringify(result.ast, null, 2));
 
 #### Print an AST back to `.astro`
 
-`serialize` prints an AST from `parse`, or any node in it, back to source. The original formatting is not preserved.
+`serialize` prints an AST from `parse`, or any node in it, back to source.
 
 ```js
 import { parse } from "@astrojs/compiler-rs";
