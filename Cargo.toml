@@ -56,7 +56,7 @@ lightningcss = { version = "1.0.0-alpha.72", features = ["visitor", "into_owned"
 divan = "0.1"
 rustc-hash = "2"
 insta = "1.43.2"
-mimalloc-safe = "0.1.56"
+mimalloc-safe = "0.2.0"
 
 [profile.dev]
 debug = false
