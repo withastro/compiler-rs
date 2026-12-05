@@ -8,4 +8,4 @@ on:
 jobs:
   label_issues:
     if: github.repository_owner == 'withastro'
-    uses: withastro/automation/.github/workflows/issue-opened.yml@cb9872f81cc4cfb437aae14326395e64d4c5a821 # main
+    uses: withastro/automation/.github/workflows/issue-opened.yml@83b7b26dc58d78d268049156ddc42eab72fdd8c0 # main
