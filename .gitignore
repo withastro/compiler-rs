@@ -9,6 +9,12 @@ __debug_bin
 
 crates/astro_napi/npm
 
+# WASI loaders emitted by `napi build --target wasm32-wasip1-threads`; astro2tsx
+# ships a hand-written index.js that loads the .wasm directly.
+crates/astro2tsx/astro2tsx.wasi*
+crates/astro2tsx/wasi-worker*.mjs
+crates/astro2tsx/browser.js
+
 # Rust
 /target
 .idea/
