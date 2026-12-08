@@ -549,6 +549,33 @@ mod tests {
     }
 
     #[test]
+    fn stray_doctype_parses_cleanly() {
+        for source in [
+            "---\n---\n{/* x */}\n<!doctype html>\n<html></html>\n",
+            "<div>hi</div>\n<!DOCTYPE html>\n<!DOCTYPE html>\n<p>after</p>",
+            "<main>\n<!doctype html>\n<p>x</p>\n</main>",
+            "<p>a <!doctype é𝒳> b</p>",
+        ] {
+            let result = convert_to_tsx(source, ConvertOptions::default());
+            assert!(
+                !result.has_parse_errors,
+                "{source:?}: {:?}",
+                result.diagnostics
+            );
+            assert!(!result.code.contains("<!"), "{}", result.code);
+            assert_mapped_runs_are_verbatim(source, &result, source);
+        }
+
+        let result = convert_to_tsx(
+            "{/* x */}\n<!doctype html>\n<html><head><style>a{}</style><script>let b = 1;</script></head><body><!-- c --></body></html>",
+            ConvertOptions::default(),
+        );
+        assert!(!result.has_parse_errors, "{:?}", result.diagnostics);
+        assert_eq!((result.scripts.len(), result.styles.len()), (1, 1));
+        assert!(result.code.contains("{/** c */}"), "{}", result.code);
+    }
+
+    #[test]
     fn bare_less_than_in_text_is_escaped() {
         for input in ["<p>a < b</p>", "<div>5 < 10 is true</div>"] {
             let result = convert_to_tsx(input, ConvertOptions::default());

@@ -18,7 +18,9 @@ mod utf16;
 mod utils;
 
 use biome_html_parser::parse_html;
+use biome_html_syntax::{HtmlBogusElement, HtmlRoot};
 use biome_languages::HtmlFileSource;
+use biome_rowan::AstNode;
 
 pub use crate::types::{
     Diagnostic, DiagnosticSeverity, ExtractedKind, ExtractedScriptType, ExtractedTag,
@@ -68,7 +70,10 @@ pub struct ConvertResult {
 }
 
 pub fn convert_to_tsx(source: &str, options: ConvertOptions) -> ConvertResult {
-    let parse = parse_html(source, (&HtmlFileSource::astro()).into());
+    let mut parse = parse_html(source, (&HtmlFileSource::astro()).into());
+    if let Some(disguised) = disguise_stray_doctypes(source, &parse.tree()) {
+        parse = parse_html(&disguised, (&HtmlFileSource::astro()).into());
+    }
     let root = parse.tree();
 
     let mut printer = printer::Printer::new(source);
@@ -118,6 +123,45 @@ pub fn convert_to_tsx(source: &str, options: ConvertOptions) -> ConvertResult {
         diagnostics,
         frontmatter: printer.frontmatter_info,
     }
+}
+
+/// Returns `source` with every stray doctype replaced by an HTML comment of the same byte
+/// length, or `None` when there is none to replace.
+///
+/// Biome parses a doctype only before the first template node. Anywhere else it recovers as a
+/// bogus element that swallows the rest of the document (#257). Comments are trivia, so the
+/// re-parsed tree keeps every offset of `source`, and `emit_source_gap` drops the doctype
+/// when it finds one where the tree has a comment. An unterminated doctype is left as is.
+fn disguise_stray_doctypes(source: &str, root: &HtmlRoot) -> Option<String> {
+    let mut disguised = String::new();
+    let mut cursor = 0;
+    for node in root
+        .syntax()
+        .descendants()
+        .filter_map(HtmlBogusElement::cast)
+    {
+        let start = u32::from(node.syntax().text_trimmed_range().start()) as usize;
+        let rest = &source[start..];
+        if !utils::starts_with_doctype(rest) {
+            continue;
+        }
+        let Some(end) = rest[1..].find(['<', '>']).map(|index| index + 2) else {
+            continue;
+        };
+        if !rest[..end].ends_with('>') {
+            continue;
+        }
+        disguised.push_str(&source[cursor..start]);
+        disguised.push_str("<!--");
+        disguised.push_str(&" ".repeat(end - "<!---->".len()));
+        disguised.push_str("-->");
+        cursor = start + end;
+    }
+    if cursor == 0 {
+        return None;
+    }
+    disguised.push_str(&source[cursor..]);
+    Some(disguised)
 }
 
 #[cfg(test)]

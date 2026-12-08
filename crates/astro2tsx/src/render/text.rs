@@ -3,7 +3,7 @@ use biome_rowan::{AstNode, Direction, TextRange};
 
 use crate::printer::{Printer, range_start};
 use crate::types::{Diagnostic, DiagnosticSeverity, SourceRange};
-use crate::utils::comment_needs_leading_space;
+use crate::utils::{comment_needs_leading_space, starts_with_doctype};
 
 pub(super) fn tag_name_text(name: &AnyHtmlTagName) -> String {
     match name {
@@ -95,6 +95,12 @@ pub(super) fn emit_source_gap(printer: &mut Printer, from: u32, to: u32) {
         }
         write_source_gap_text(printer, cursor as u32, start as u32);
         let text = &source[start..end];
+        // A stray doctype parses as a comment (see `disguise_stray_doctypes`), but TSX has no
+        // doctype syntax.
+        if starts_with_doctype(text) {
+            cursor = end;
+            continue;
+        }
         match text
             .strip_prefix("<!--")
             .and_then(|t| t.strip_suffix("-->"))

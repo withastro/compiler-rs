@@ -26,6 +26,12 @@ pub(crate) fn comment_needs_leading_space(body: &str) -> bool {
     body.chars().next().is_none_or(|c| !c.is_whitespace())
 }
 
+/// Whether `text` opens with `<!doctype`, matched case-insensitively.
+pub(crate) fn starts_with_doctype(text: &str) -> bool {
+    text.get(..9)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("<!doctype"))
+}
+
 pub(crate) fn escape_javascript_string(src: &str) -> String {
     serde_json::to_string(src)
         .expect("serializing a string cannot fail")
