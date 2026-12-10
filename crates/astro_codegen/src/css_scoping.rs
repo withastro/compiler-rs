@@ -506,7 +506,7 @@ pub fn scope_css(css: &str, scope: &str, strategy: ScopedStyleStrategy) -> Strin
         Err(_) => return css.to_string(),
     };
 
-    let mut visitor = ScopeVisitor { scope, strategy };
+    let mut visitor = ScopeVisitor::new(scope, strategy);
     let _ = stylesheet.visit(&mut visitor);
 
     // Print — no minification, that's handled elsewhere in the pipeline.
@@ -524,12 +524,12 @@ pub fn scope_css(css: &str, scope: &str, strategy: ScopedStyleStrategy) -> Strin
     restore_printable_global_universal(&result.code)
 }
 
-struct ScopeVisitor<'a> {
-    scope: &'a str,
-    strategy: ScopedStyleStrategy,
+struct ScopeVisitor<'i> {
+    /// The component injected into scoped compounds.
+    scope: Component<'i>,
 }
 
-impl<'i> Visitor<'i> for ScopeVisitor<'_> {
+impl<'i> Visitor<'i> for ScopeVisitor<'i> {
     type Error = Infallible;
 
     fn visit_types(&self) -> VisitTypes {
@@ -549,33 +549,33 @@ impl<'i> Visitor<'i> for ScopeVisitor<'_> {
     }
 }
 
-impl ScopeVisitor<'_> {
-    fn scope_component<'i>(&self) -> Component<'i> {
-        match self.strategy {
+impl<'i> ScopeVisitor<'i> {
+    fn new(scope: &str, strategy: ScopedStyleStrategy) -> Self {
+        let scope = match strategy {
             ScopedStyleStrategy::Where => {
                 // :where(.astro-XXXX)
-                let class_component =
-                    Component::Class(Ident(format!("astro-{}", self.scope).into()));
+                let class_component = Component::Class(Ident(format!("astro-{scope}").into()));
                 let inner_selector: Selector<'i> = vec![class_component].into();
                 Component::Where(Box::new([inner_selector]))
             }
             ScopedStyleStrategy::Class => {
                 // .astro-XXXX
-                Component::Class(Ident(format!("astro-{}", self.scope).into()))
+                Component::Class(Ident(format!("astro-{scope}").into()))
             }
             ScopedStyleStrategy::Attribute => {
                 // [data-astro-cid-XXXX]
-                let attr_name: CowArcStr<'i> = format!("data-astro-cid-{}", self.scope).into();
+                let attr_name: CowArcStr<'i> = format!("data-astro-cid-{scope}").into();
                 Component::AttributeInNoNamespaceExists {
                     local_name: Ident(attr_name.clone()),
                     local_name_lower: Ident(attr_name),
                 }
             }
-        }
+        };
+        Self { scope }
     }
 
     /// Scope a single selector, potentially returning multiple selectors.
-    fn scope_selector<'i>(&self, selector: &Selector<'i>) -> Vec<Selector<'i>> {
+    fn scope_selector(&self, selector: &Selector<'i>) -> Vec<Selector<'i>> {
         let compounds = split_into_compounds(selector);
         let merged = self.merge_pseudo_element_compounds(compounds);
 
@@ -634,7 +634,7 @@ impl ScopeVisitor<'_> {
     /// to the left of `::before`/`::after`, `::part(...)`, and `::slotted(...)`
     /// respectively. All three serialize as the empty string and must be re-attached
     /// to the preceding compound so scoping treats e.g. `.x::part(y)` as one unit.
-    fn merge_pseudo_element_compounds<'i>(
+    fn merge_pseudo_element_compounds(
         &self,
         compounds: impl Iterator<Item = (Option<Combinator>, Vec<Component<'i>>)>,
     ) -> Vec<(Option<Combinator>, Vec<Component<'i>>)> {
@@ -659,7 +659,7 @@ impl ScopeVisitor<'_> {
     }
 
     /// Scope a single compound selector, returning the scoped components.
-    fn scope_compound<'i>(&self, compound: &[Component<'i>]) -> Vec<Component<'i>> {
+    fn scope_compound(&self, compound: &[Component<'i>]) -> Vec<Component<'i>> {
         if compound.is_empty() {
             return vec![];
         }
@@ -710,7 +710,7 @@ impl ScopeVisitor<'_> {
     /// `trailing_sibling_pseudos` covers the sibling form (`:global(*):nth-child(2n)`).
     /// Pseudos inside the `:global()` argument are handled from `selector` directly
     /// (`:global(*:nth-child(2n))`).
-    fn expand_global_inner<'i>(
+    fn expand_global_inner(
         selector: &Selector<'i>,
         trailing_sibling_pseudos: &[Component<'i>],
     ) -> Vec<Component<'i>> {
@@ -734,7 +734,7 @@ impl ScopeVisitor<'_> {
 
     /// Emits the marker as a pseudo-class — lightningcss keeps it before a functional pseudo,
     /// whereas it would drop a bare `*`. Restored to `*` after printing.
-    fn printable_global_universal<'i>() -> Component<'i> {
+    fn printable_global_universal() -> Component<'i> {
         Component::NonTSPseudoClass(PseudoClass::Custom {
             name: GLOBAL_UNIVERSAL_MARKER_NAME.into(),
         })
@@ -748,7 +748,7 @@ impl ScopeVisitor<'_> {
     /// has been seen, any following type/class/id/attribute selector belongs to the global
     /// compound and stays unscoped (`:global(a)[role="button"]` → `a[role="button"]`,
     /// `:global(a).cls` → `a.cls`).
-    fn process_global_compound<'i>(&self, compound: &[Component<'i>]) -> Vec<Component<'i>> {
+    fn process_global_compound(&self, compound: &[Component<'i>]) -> Vec<Component<'i>> {
         let mut result = Vec::new();
         let mut has_leading_local = false;
         let mut seen_global = false;
@@ -805,13 +805,13 @@ impl ScopeVisitor<'_> {
     /// `&` already carries scope via the parent rule, so a compound containing
     /// `&` is returned unchanged — re-injecting scope here would require the
     /// parent element to carry the scope class, which descendants don't always do.
-    fn scope_nesting_compound<'i>(&self, compound: &[Component<'i>]) -> Vec<Component<'i>> {
+    fn scope_nesting_compound(&self, compound: &[Component<'i>]) -> Vec<Component<'i>> {
         compound.to_vec()
     }
 
     /// Inject the scope component into a compound selector.
-    fn inject_scope_into_compound<'i>(&self, compound: &[Component<'i>]) -> Vec<Component<'i>> {
-        let scope_component = self.scope_component();
+    fn inject_scope_into_compound(&self, compound: &[Component<'i>]) -> Vec<Component<'i>> {
+        let scope_component = &self.scope;
         let mut result = Vec::new();
         let mut scoped = false;
 
@@ -828,7 +828,7 @@ impl ScopeVisitor<'_> {
                 }
                 Component::LocalName(_) | Component::Class(_) | Component::ID(_) => {
                     result.push(component.clone());
-                    push_scope_if_unscoped(&mut result, &mut scoped, &scope_component);
+                    push_scope_if_unscoped(&mut result, &mut scoped, scope_component);
                 }
                 Component::AttributeInNoNamespaceExists { .. }
                 | Component::AttributeInNoNamespace { .. }
@@ -836,7 +836,7 @@ impl ScopeVisitor<'_> {
                 | Component::PseudoElement(_)
                 | Component::Part(_)
                 | Component::Slotted(_) => {
-                    push_scope_if_unscoped(&mut result, &mut scoped, &scope_component);
+                    push_scope_if_unscoped(&mut result, &mut scoped, scope_component);
                     result.push(component.clone());
                 }
                 Component::Root => {
@@ -845,7 +845,7 @@ impl ScopeVisitor<'_> {
                 }
                 _ => {
                     if only_pseudo && i == 0 {
-                        push_scope_if_unscoped(&mut result, &mut scoped, &scope_component);
+                        push_scope_if_unscoped(&mut result, &mut scoped, scope_component);
                     }
                     result.push(component.clone());
                 }
@@ -853,7 +853,7 @@ impl ScopeVisitor<'_> {
         }
 
         if !scoped {
-            result.push(scope_component);
+            result.push(scope_component.clone());
         }
 
         result
