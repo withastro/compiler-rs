@@ -512,21 +512,22 @@ pub fn scope_css(css: &str, scope: &str, strategy: ScopedStyleStrategy) -> Strin
     // Print — no minification, that's handled elsewhere in the pipeline.
     // Any remaining `PseudoClass::Global { selector }` nodes will have their `:global()`
     // wrapper stripped by the printer (it serializes the inner selector directly).
-    let result = stylesheet
-        .to_css(PrinterOptions::default())
-        .unwrap_or_else(|_| lightningcss::stylesheet::ToCssResult {
-            code: css.to_string(),
-            exports: None,
-            references: None,
-            dependencies: None,
-        });
+    let Ok(result) = stylesheet.to_css(PrinterOptions::default()) else {
+        return css.to_string();
+    };
 
-    restore_printable_global_universal(&result.code)
+    if visitor.emitted_global_universal {
+        restore_printable_global_universal(&result.code)
+    } else {
+        result.code
+    }
 }
 
 struct ScopeVisitor<'i> {
     /// The component injected into scoped compounds.
     scope: Component<'i>,
+    /// Whether the `*` marker was written, so the output needs restoring.
+    emitted_global_universal: bool,
 }
 
 impl<'i> Visitor<'i> for ScopeVisitor<'i> {
@@ -571,11 +572,14 @@ impl<'i> ScopeVisitor<'i> {
                 }
             }
         };
-        Self { scope }
+        Self {
+            scope,
+            emitted_global_universal: false,
+        }
     }
 
     /// Scope a single selector, or drop it if nothing is left.
-    fn scope_selector(&self, selector: &Selector<'i>) -> Option<Selector<'i>> {
+    fn scope_selector(&mut self, selector: &Selector<'i>) -> Option<Selector<'i>> {
         let compounds = split_into_compounds(selector);
         let merged = self.merge_pseudo_element_compounds(compounds);
 
@@ -658,7 +662,7 @@ impl<'i> ScopeVisitor<'i> {
     }
 
     /// Scope a single compound selector, appending the scoped components to `out`.
-    fn scope_compound(&self, compound: &[&Component<'i>], out: &mut Vec<Component<'i>>) {
+    fn scope_compound(&mut self, compound: &[&Component<'i>], out: &mut Vec<Component<'i>>) {
         if compound.is_empty() {
             return;
         }
@@ -703,6 +707,7 @@ impl<'i> ScopeVisitor<'i> {
     /// Pseudos inside the `:global()` argument are handled from `selector` directly
     /// (`:global(*:nth-child(2n))`).
     fn expand_global_inner(
+        &mut self,
         selector: &Selector<'i>,
         trailing_sibling_pseudos: &[&Component<'i>],
     ) -> Vec<Component<'i>> {
@@ -713,6 +718,7 @@ impl<'i> ScopeVisitor<'i> {
                 .iter()
                 .all(|component| is_pseudo_class(component) || is_pseudo_element(component))
         {
+            self.emitted_global_universal = true;
             let mut result = vec![Self::printable_global_universal()];
             result.extend(flat.into_iter().skip(1));
             result.extend(trailing_sibling_pseudos.iter().copied().cloned());
@@ -740,7 +746,11 @@ impl<'i> ScopeVisitor<'i> {
     /// has been seen, any following type/class/id/attribute selector belongs to the global
     /// compound and stays unscoped (`:global(a)[role="button"]` → `a[role="button"]`,
     /// `:global(a).cls` → `a.cls`).
-    fn process_global_compound(&self, compound: &[&Component<'i>], out: &mut Vec<Component<'i>>) {
+    fn process_global_compound(
+        &mut self,
+        compound: &[&Component<'i>],
+        out: &mut Vec<Component<'i>>,
+    ) {
         let mut result = Vec::new();
         let mut has_leading_local = false;
         let mut seen_global = false;
@@ -757,7 +767,7 @@ impl<'i> ScopeVisitor<'i> {
                     })
                     .count();
                 let trailing = &compound[index + 1..index + 1 + trailing_end];
-                result.extend(Self::expand_global_inner(selector, trailing));
+                result.extend(self.expand_global_inner(selector, trailing));
                 index += 1 + trailing_end;
                 continue;
             }
