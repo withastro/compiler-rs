@@ -1,0 +1,417 @@
+.class{}
+/* --- */
+#class{}
+/* --- */
+h1{}
+/* --- */
+.class+.class{}
+/* --- */
+.class,.class{}
+/* --- */
+.class *{}
+/* --- */
+a[aria-current=page]{}
+/* --- */
+[aria-visible],[aria-hidden]{}
+/* --- */
+*:hover{}
+/* --- */
+.class>*{}
+/* --- */
+.class button:focus{}
+/* --- */
+.class h3::before{}
+/* --- */
+button:focus::before{}
+/* --- */
+@media screen and (min-width:640px){.class{}}
+/* --- */
+.class :global(ul li){}
+/* --- */
+.class :global(*){}
+/* --- */
+:global(section) .class{}
+/* --- */
+.class~:global(a){}
+/* --- */
+.class :global(.nav:not(.is-active)){}
+/* --- */
+:global(.foo):global(.bar){}
+/* --- */
+.class:global(.bar){}
+/* --- */
+body h1{}
+/* --- */
+body.theme-dark{}
+/* --- */
+html,body{}
+/* --- */
+:root{}
+/* --- */
+:root.dark{}
+/* --- */
+:root:not(.theme){}
+/* --- */
+.class:not(.is-active):not(.is-disabled){}
+/* --- */
+:hover.a:focus{}
+/* --- */
+:not(.is-disabled).a{}
+/* --- */
+@keyframes shuffle{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}
+/* --- */
+body{--bg:red;background:var(--bg);color:black;}
+/* --- */
+:root{padding:calc(var(--space) * 2);}
+/* --- */
+.baseline-status::part(root){}
+/* --- */
+h3::before{}
+/* --- */
+.host::slotted(span){}
+/* --- */
+:host{}
+/* --- */
+:host(.dark){}
+/* --- */
+:host-context(.dark){}
+/* --- */
+.host::part(root)::before{}
+/* --- */
+.host::part(root):hover{}
+/* --- */
+:global(.fallback)::part(y){}
+/* --- */
+div{& span{color:blue}}
+/* --- */
+nav{a{color:deeppink}}
+/* --- */
+.header{background-color:white;&.dark{background-color:blue}}
+/* --- */
+@container (min-width: 200px) and (min-height: 200px){h1{font-size:30px}}
+/* --- */
+@layer theme,layout,utilities;@layer special{.item{color:rebeccapurple}}
+/* --- */
+@starting-style{.class{}}
+/* --- */
+.class>::before{}
+/* --- */
+.class>:not(:first-child)::after{}
+/* --- */
+.class\:class:focus{}
+/* --- */
+nav{a{span{color:red}}}
+/* --- */
+.class{& .other_class{&::after{}}}
+/* --- */
+:global(.fallback)::after{}
+/* --- */
+:global(.fallback)::before{}
+/* --- */
+.local:global(.global)::after{}
+/* --- */
+:global(html) { @media (min-width: 640px) { color: blue } }html { background-color: lime }
+/* --- */
+:global(body:not(.is-light)).is-dark,:global(body:not(.is-dark)).is-light{}
+/* --- */
+:global(.theme-dark) .icon.dark, :global(html:not(.theme-dark)) .icon.light, button[aria-pressed='false'] .icon.light { color: var(--accent-text-over); }
+/* --- */
+.box{:is(&) .x{color:red}}
+/* --- */
+.box{:where(&) .x{color:red}}
+/* --- */
+.box{:not(&){color:red}}
+/* --- */
+.box{:has(&){color:red}}
+/* --- */
+article :global(> *){}
+/* --- */
+.panel :global(> .item:not(.hidden)){}
+/* --- */
+.panel :global(> li:has(> a)){}
+/* --- */
+.panel :global(> .nav:not(.is-active):has(.icon)){}
+/* --- */
+.panel :global(> [data-state="(open)"]){}
+/* --- */
+.a :global(+ .next){}
+/* --- */
+.a :global(~ .later){}
+/* --- */
+.one :global(> *){} .two :global(+ .x){} .three :global(~ .y){}
+/* --- */
+@media (min-width: 640px) { .panel :global(> *) {} }
+/* --- */
+.class :global(.foo > .bar){}
+/* --- */
+.list :global(> li:nth-child(odd)){}
+/* --- */
+.panel :global(> .item:is(.a, .b)){}
+/* --- */
+.panel :global(> .item:where(.a, .b)){}
+/* --- */
+.panel :global(> .item:not(:has(> a))){}
+/* --- */
+.panel :global(> .a + .b){}
+/* --- */
+.panel :global(> [data-x='(open)']){}
+/* --- */
+.panel :global(> [data-x="a\"b"]){}
+/* --- */
+@keyframes shuffle{0%{transform:rotate(0deg);color:blue}100%{transform:rotate(360deg)}} h1{} h2{}
+/* --- */
+.stagger > :global(*):nth-child(2n) { transform: translateY(var(--stagger-height)); }
+/* --- */
+:global(*):nth-child(2n){}
+/* --- */
+:global(*):not(.skip){}
+/* --- */
+@layer starlight.components { .stagger > :global(*):nth-child(2n) {} }
+/* --- */
+.stagger > :global(*:nth-child(2n)) {}
+/* --- */
+:global(.host):has(> .child){}
+/* --- */
+:global(.host):has([type="search"]){}
+/* --- */
+:global(.foo):hover{}
+/* --- */
+:global(.foo):is(.bar, .baz){}
+/* --- */
+:global(main):has(.foo){}
+/* --- */
+:global(a):not(.foo):not(.bar){}
+/* --- */
+:global(tr):nth-of-type(n + 2){}
+/* --- */
+:global(td):nth-of-type(1){}
+/* --- */
+:global([class*="foo-"]):not(.bar){}
+/* --- */
+:global(br) + :global(strong){}
+/* --- */
+:global(.foo).is-active{}
+/* --- */
+:global(.foo):hover .child{}
+/* --- */
+.a:not(:global(.foo)){}
+/* --- */
+.a:is(:global(.foo), .bar){}
+/* --- */
+.a:where(:global(.foo)){}
+/* --- */
+.a:has(:global(.child)){}
+/* --- */
+.a:-webkit-any(:global(.foo)){}
+/* --- */
+.button:not(:global(.disabled)){}
+/* --- */
+.a:has(.child){}
+/* --- */
+.a:has(:global(.b) .c){}
+/* --- */
+.a:is(:global(.b), .c) .d{}
+/* --- */
+.a:has(:global(.b, .c)){}
+/* --- */
+.a:not(:global(.b, .c)){}
+/* --- */
+.a:is(:global(.b, .c), .d){}
+/* --- */
+.a:not(:is(:global(.b), .c)){}
+/* --- */
+.panel :global(> .item:not(:global(.hidden))){}
+/* --- */
+.a:has(:global(.b))::after{}
+/* --- */
+.a:has(:global(.b)) > .c{}
+/* --- */
+@media (min-width: 640px) { .a:has(+ :global(h4)) {} }
+/* --- */
+:global(.x):is(*):hover{}
+/* --- */
+.x:is(*):hover{}
+/* --- */
+.panel :global(> /* hi */ .item){}
+/* --- */
+h3:has(+ :global(h4)){color:red}
+/* --- */
+.a:has(> :global(.child)){}
+/* --- */
+.a:has(~ :global(.sib)){}
+/* --- */
+.a:has(:global(> .child)){}
+/* --- */
+.a:has(:global(> .b, ~ .c)){}
+/* --- */
+.a:has(:global()){}
+/* --- */
+:global(:global(.x)){}
+/* --- */
+:global(:global(.x)).foo{}
+/* --- */
+:global(a)[role="button"]{}
+/* --- */
+section > :global(a)[role="button"]{}
+/* --- */
+:global(a).cls{}
+/* --- */
+:global(a)#id{}
+/* --- */
+:global(a).b.c{}
+/* --- */
+.local:global(.global).bar{}
+/* --- */
+.local:global(.global)[data-x]{}
+/* --- */
+:global(ul, ol){}
+/* --- */
+.x :global(ul, ol){}
+/* --- */
+.x :global(ul, ol) .y{}
+/* --- */
+:global(ul, ol).cls{}
+/* --- */
+:global(div, span):hover{}
+/* --- */
+.a :global(ul, ol), .b :global(p){}
+/* --- */
+:global(a, b) :global(c, d){}
+/* --- */
+.x :global(:is(ul, ol)){}
+/* --- */
+.panel :global(> .a, > .b){}
+/* --- */
+.panel :global(+ .a, ~ .b){}
+/* --- */
+.panel :global(> .a, .b){}
+/* --- */
+.panel :global(> [data-x="a,b"], > .c){}
+/* --- */
+.panel :global(> :is(a, b), > .c){}
+/* --- */
+.a:global(.x, .y){}
+/* --- */
+:global(ul,){}
+/* --- */
+.a :global(> .b) {}
+/* --- */
+:global(+ .b) .c {}
+/* --- */
+.a:global(> b, c) {}
+/* --- */
+:global(> .a) :global(> .b) {}
+/* --- */
+.x :global(> .a, ~ .b) :global(c, d) {}
+/* --- */
+:has(:global(> .a)) {}
+/* --- */
+.a:has(:global(> .b, + .c)) {}
+/* --- */
+:is(:global(~ .x)) .y {}
+/* --- */
+:not(:global(> a)) {}
+/* --- */
+.a :where(:global(> .b)) {}
+/* --- */
+:global(.a :global(> .b)) {}
+/* --- */
+.p :global(*) {}
+/* --- */
+:global(*):hover {}
+/* --- */
+:global(*::before) {}
+/* --- */
+:global(*:not(.a)) {}
+/* --- */
+.a :global(*):nth-child(2n) {}
+/* --- */
+.a:is(:global(*:hover)) {}
+/* --- */
+:global(*), :global(*):focus-visible {}
+/* --- */
+.a { :global(.b) & { color: red } }
+/* --- */
+.a { & :global(> .b) { color: red } }
+/* --- */
+.a { .b :global(.c) { color: red } }
+/* --- */
+@media (width >= 640px) { :global(.a) .b {} .c { :global(.d) & {} } }
+/* --- */
+@supports (display: grid) { .a :global(.b) {} }
+/* --- */
+@layer base { .a, :global(.b) {} }
+/* --- */
+@container card (width > 20rem) { .a > :global(.b) {} }
+/* --- */
+@scope (.card) { .a {} }
+/* --- */
+@keyframes spin { from { transform: rotate(0deg) } to { transform: rotate(360deg) } }
+/* --- */
+@font-face { font-family: X; src: url(x.woff2) }
+/* --- */
+@page :first { margin: 0 }
+/* --- */
+.a::part(x):hover {}
+/* --- */
+::slotted(.x) {}
+/* --- */
+.a ::slotted(.x:hover) {}
+/* --- */
+:global(.a)::after {}
+/* --- */
+.a::before:hover {}
+/* --- */
+::view-transition-old(root) {}
+/* --- */
+:global(.a)::part(x) {}
+/* --- */
+html body .a {}
+/* --- */
+:root .a, :root {}
+/* --- */
+body:global(.dark) .a {}
+/* --- */
+:global(html.dark) .a {}
+/* --- */
+html:global(.dark) body .a {}
+/* --- */
+* {}
+/* --- */
+* > * {}
+/* --- */
+.a * {}
+/* --- */
+[data-x] {}
+/* --- */
+[data-x="y" i] {}
+/* --- */
+.a\:b {}
+/* --- */
+.é {}
+/* --- */
+:where(.a) :is(.b, .c) {}
+/* --- */
+:not(.a, .b) .c {}
+/* --- */
+& .a {}
+/* --- */
+.a & {}
+/* --- */
+& + & {}
+/* --- */
+:is(&) .a {}
+/* --- */
+.a { &:hover, & + .b, .c & {} }
+/* --- */
+.a {
+/* --- */
+.a { color: red
+/* --- */
+:global( {}
+/* --- */
+:global() {}
+/* --- */
+}}} .a {}
+/* --- */
+.a, , .b {}

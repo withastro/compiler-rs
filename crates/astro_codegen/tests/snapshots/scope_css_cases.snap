@@ -1,0 +1,2885 @@
+---
+source: crates/astro_codegen/tests/css_scoping_snapshots.rs
+expression: out
+---
+=== input
+.class{}
+--- where
+.class:where(.astro-xxxxxx) {
+}
+--- class
+.class.astro-xxxxxx {
+}
+--- attribute
+.class[data-astro-cid-xxxxxx] {
+}
+
+=== input
+#class{}
+--- where
+#class:where(.astro-xxxxxx) {
+}
+--- class
+#class.astro-xxxxxx {
+}
+--- attribute
+#class[data-astro-cid-xxxxxx] {
+}
+
+=== input
+h1{}
+--- where
+h1:where(.astro-xxxxxx) {
+}
+--- class
+h1.astro-xxxxxx {
+}
+--- attribute
+h1[data-astro-cid-xxxxxx] {
+}
+
+=== input
+.class+.class{}
+--- where
+.class:where(.astro-xxxxxx) + .class:where(.astro-xxxxxx) {
+}
+--- class
+.class.astro-xxxxxx + .class.astro-xxxxxx {
+}
+--- attribute
+.class[data-astro-cid-xxxxxx] + .class[data-astro-cid-xxxxxx] {
+}
+
+=== input
+.class,.class{}
+--- where
+.class:where(.astro-xxxxxx), .class:where(.astro-xxxxxx) {
+}
+--- class
+.class.astro-xxxxxx, .class.astro-xxxxxx {
+}
+--- attribute
+.class[data-astro-cid-xxxxxx], .class[data-astro-cid-xxxxxx] {
+}
+
+=== input
+.class *{}
+--- where
+.class:where(.astro-xxxxxx) :where(.astro-xxxxxx) {
+}
+--- class
+.class.astro-xxxxxx .astro-xxxxxx {
+}
+--- attribute
+.class[data-astro-cid-xxxxxx] [data-astro-cid-xxxxxx] {
+}
+
+=== input
+a[aria-current=page]{}
+--- where
+a:where(.astro-xxxxxx)[aria-current="page"] {
+}
+--- class
+a.astro-xxxxxx[aria-current="page"] {
+}
+--- attribute
+a[data-astro-cid-xxxxxx][aria-current="page"] {
+}
+
+=== input
+[aria-visible],[aria-hidden]{}
+--- where
+:where(.astro-xxxxxx)[aria-visible], :where(.astro-xxxxxx)[aria-hidden] {
+}
+--- class
+.astro-xxxxxx[aria-visible], .astro-xxxxxx[aria-hidden] {
+}
+--- attribute
+[data-astro-cid-xxxxxx][aria-visible], [data-astro-cid-xxxxxx][aria-hidden] {
+}
+
+=== input
+*:hover{}
+--- where
+:where(.astro-xxxxxx):hover {
+}
+--- class
+.astro-xxxxxx:hover {
+}
+--- attribute
+[data-astro-cid-xxxxxx]:hover {
+}
+
+=== input
+.class>*{}
+--- where
+.class:where(.astro-xxxxxx) > :where(.astro-xxxxxx) {
+}
+--- class
+.class.astro-xxxxxx > .astro-xxxxxx {
+}
+--- attribute
+.class[data-astro-cid-xxxxxx] > [data-astro-cid-xxxxxx] {
+}
+
+=== input
+.class button:focus{}
+--- where
+.class:where(.astro-xxxxxx) button:where(.astro-xxxxxx):focus {
+}
+--- class
+.class.astro-xxxxxx button.astro-xxxxxx:focus {
+}
+--- attribute
+.class[data-astro-cid-xxxxxx] button[data-astro-cid-xxxxxx]:focus {
+}
+
+=== input
+.class h3::before{}
+--- where
+.class:where(.astro-xxxxxx) h3:where(.astro-xxxxxx):before {
+}
+--- class
+.class.astro-xxxxxx h3.astro-xxxxxx:before {
+}
+--- attribute
+.class[data-astro-cid-xxxxxx] h3[data-astro-cid-xxxxxx]:before {
+}
+
+=== input
+button:focus::before{}
+--- where
+button:where(.astro-xxxxxx):focus:before {
+}
+--- class
+button.astro-xxxxxx:focus:before {
+}
+--- attribute
+button[data-astro-cid-xxxxxx]:focus:before {
+}
+
+=== input
+@media screen and (min-width:640px){.class{}}
+--- where
+@media screen and (width >= 640px) {
+  .class:where(.astro-xxxxxx) {
+  }
+}
+--- class
+@media screen and (width >= 640px) {
+  .class.astro-xxxxxx {
+  }
+}
+--- attribute
+@media screen and (width >= 640px) {
+  .class[data-astro-cid-xxxxxx] {
+  }
+}
+
+=== input
+.class :global(ul li){}
+--- where
+.class:where(.astro-xxxxxx) ul li {
+}
+--- class
+.class.astro-xxxxxx ul li {
+}
+--- attribute
+.class[data-astro-cid-xxxxxx] ul li {
+}
+
+=== input
+.class :global(*){}
+--- where
+.class:where(.astro-xxxxxx) * {
+}
+--- class
+.class.astro-xxxxxx * {
+}
+--- attribute
+.class[data-astro-cid-xxxxxx] * {
+}
+
+=== input
+:global(section) .class{}
+--- where
+section .class:where(.astro-xxxxxx) {
+}
+--- class
+section .class.astro-xxxxxx {
+}
+--- attribute
+section .class[data-astro-cid-xxxxxx] {
+}
+
+=== input
+.class~:global(a){}
+--- where
+.class:where(.astro-xxxxxx) ~ a {
+}
+--- class
+.class.astro-xxxxxx ~ a {
+}
+--- attribute
+.class[data-astro-cid-xxxxxx] ~ a {
+}
+
+=== input
+.class :global(.nav:not(.is-active)){}
+--- where
+.class:where(.astro-xxxxxx) .nav:not(.is-active) {
+}
+--- class
+.class.astro-xxxxxx .nav:not(.is-active) {
+}
+--- attribute
+.class[data-astro-cid-xxxxxx] .nav:not(.is-active) {
+}
+
+=== input
+:global(.foo):global(.bar){}
+--- where
+.foo.bar {
+}
+--- class
+.foo.bar {
+}
+--- attribute
+.foo.bar {
+}
+
+=== input
+.class:global(.bar){}
+--- where
+.class:where(.astro-xxxxxx).bar {
+}
+--- class
+.class.astro-xxxxxx.bar {
+}
+--- attribute
+.class[data-astro-cid-xxxxxx].bar {
+}
+
+=== input
+body h1{}
+--- where
+body h1:where(.astro-xxxxxx) {
+}
+--- class
+body h1.astro-xxxxxx {
+}
+--- attribute
+body h1[data-astro-cid-xxxxxx] {
+}
+
+=== input
+body.theme-dark{}
+--- where
+body.theme-dark {
+}
+--- class
+body.theme-dark {
+}
+--- attribute
+body.theme-dark {
+}
+
+=== input
+html,body{}
+--- where
+html, body {
+}
+--- class
+html, body {
+}
+--- attribute
+html, body {
+}
+
+=== input
+:root{}
+--- where
+:root {
+}
+--- class
+:root {
+}
+--- attribute
+:root {
+}
+
+=== input
+:root.dark{}
+--- where
+:root.dark {
+}
+--- class
+:root.dark {
+}
+--- attribute
+:root.dark {
+}
+
+=== input
+:root:not(.theme){}
+--- where
+:root:not(.theme) {
+}
+--- class
+:root:not(.theme) {
+}
+--- attribute
+:root:not(.theme) {
+}
+
+=== input
+.class:not(.is-active):not(.is-disabled){}
+--- where
+.class:where(.astro-xxxxxx):not(.is-active):not(.is-disabled) {
+}
+--- class
+.class.astro-xxxxxx:not(.is-active):not(.is-disabled) {
+}
+--- attribute
+.class[data-astro-cid-xxxxxx]:not(.is-active):not(.is-disabled) {
+}
+
+=== input
+:hover.a:focus{}
+--- where
+:hover.a:where(.astro-xxxxxx):focus {
+}
+--- class
+:hover.a.astro-xxxxxx:focus {
+}
+--- attribute
+:hover.a[data-astro-cid-xxxxxx]:focus {
+}
+
+=== input
+:not(.is-disabled).a{}
+--- where
+:not(.is-disabled).a:where(.astro-xxxxxx) {
+}
+--- class
+:not(.is-disabled).a.astro-xxxxxx {
+}
+--- attribute
+:not(.is-disabled).a[data-astro-cid-xxxxxx] {
+}
+
+=== input
+@keyframes shuffle{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}
+--- where
+@keyframes shuffle {
+  from {
+    transform: rotate(0);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+--- class
+@keyframes shuffle {
+  from {
+    transform: rotate(0);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+--- attribute
+@keyframes shuffle {
+  from {
+    transform: rotate(0);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+=== input
+body{--bg:red;background:var(--bg);color:black;}
+--- where
+body {
+  --bg: red;
+  background: var(--bg);
+  color: #000;
+}
+--- class
+body {
+  --bg: red;
+  background: var(--bg);
+  color: #000;
+}
+--- attribute
+body {
+  --bg: red;
+  background: var(--bg);
+  color: #000;
+}
+
+=== input
+:root{padding:calc(var(--space) * 2);}
+--- where
+:root {
+  padding: calc(var(--space) * 2);
+}
+--- class
+:root {
+  padding: calc(var(--space) * 2);
+}
+--- attribute
+:root {
+  padding: calc(var(--space) * 2);
+}
+
+=== input
+.baseline-status::part(root){}
+--- where
+.baseline-status:where(.astro-xxxxxx)::part(root) {
+}
+--- class
+.baseline-status.astro-xxxxxx::part(root) {
+}
+--- attribute
+.baseline-status[data-astro-cid-xxxxxx]::part(root) {
+}
+
+=== input
+h3::before{}
+--- where
+h3:where(.astro-xxxxxx):before {
+}
+--- class
+h3.astro-xxxxxx:before {
+}
+--- attribute
+h3[data-astro-cid-xxxxxx]:before {
+}
+
+=== input
+.host::slotted(span){}
+--- where
+.host:where(.astro-xxxxxx)::slotted(span) {
+}
+--- class
+.host.astro-xxxxxx::slotted(span) {
+}
+--- attribute
+.host[data-astro-cid-xxxxxx]::slotted(span) {
+}
+
+=== input
+:host{}
+--- where
+:where(.astro-xxxxxx):host {
+}
+--- class
+.astro-xxxxxx:host {
+}
+--- attribute
+[data-astro-cid-xxxxxx]:host {
+}
+
+=== input
+:host(.dark){}
+--- where
+:where(.astro-xxxxxx):host(.dark) {
+}
+--- class
+.astro-xxxxxx:host(.dark) {
+}
+--- attribute
+[data-astro-cid-xxxxxx]:host(.dark) {
+}
+
+=== input
+:host-context(.dark){}
+--- where
+:where(.astro-xxxxxx):host-context(.dark) {
+}
+--- class
+.astro-xxxxxx:host-context(.dark) {
+}
+--- attribute
+[data-astro-cid-xxxxxx]:host-context(.dark) {
+}
+
+=== input
+.host::part(root)::before{}
+--- where
+.host:where(.astro-xxxxxx)::part(root):before {
+}
+--- class
+.host.astro-xxxxxx::part(root):before {
+}
+--- attribute
+.host[data-astro-cid-xxxxxx]::part(root):before {
+}
+
+=== input
+.host::part(root):hover{}
+--- where
+.host:where(.astro-xxxxxx)::part(root):hover {
+}
+--- class
+.host.astro-xxxxxx::part(root):hover {
+}
+--- attribute
+.host[data-astro-cid-xxxxxx]::part(root):hover {
+}
+
+=== input
+:global(.fallback)::part(y){}
+--- where
+.fallback::part(y) {
+}
+--- class
+.fallback::part(y) {
+}
+--- attribute
+.fallback::part(y) {
+}
+
+=== input
+div{& span{color:blue}}
+--- where
+div:where(.astro-xxxxxx) {
+  & span {
+    color: #00f;
+  }
+}
+--- class
+div.astro-xxxxxx {
+  & span {
+    color: #00f;
+  }
+}
+--- attribute
+div[data-astro-cid-xxxxxx] {
+  & span {
+    color: #00f;
+  }
+}
+
+=== input
+nav{a{color:deeppink}}
+--- where
+nav:where(.astro-xxxxxx) {
+  & a {
+    color: #ff1493;
+  }
+}
+--- class
+nav.astro-xxxxxx {
+  & a {
+    color: #ff1493;
+  }
+}
+--- attribute
+nav[data-astro-cid-xxxxxx] {
+  & a {
+    color: #ff1493;
+  }
+}
+
+=== input
+.header{background-color:white;&.dark{background-color:blue}}
+--- where
+.header:where(.astro-xxxxxx) {
+  background-color: #fff;
+
+  &.dark {
+    background-color: #00f;
+  }
+}
+--- class
+.header.astro-xxxxxx {
+  background-color: #fff;
+
+  &.dark {
+    background-color: #00f;
+  }
+}
+--- attribute
+.header[data-astro-cid-xxxxxx] {
+  background-color: #fff;
+
+  &.dark {
+    background-color: #00f;
+  }
+}
+
+=== input
+@container (min-width: 200px) and (min-height: 200px){h1{font-size:30px}}
+--- where
+@container (width >= 200px) and (height >= 200px) {
+  h1:where(.astro-xxxxxx) {
+    font-size: 30px;
+  }
+}
+--- class
+@container (width >= 200px) and (height >= 200px) {
+  h1.astro-xxxxxx {
+    font-size: 30px;
+  }
+}
+--- attribute
+@container (width >= 200px) and (height >= 200px) {
+  h1[data-astro-cid-xxxxxx] {
+    font-size: 30px;
+  }
+}
+
+=== input
+@layer theme,layout,utilities;@layer special{.item{color:rebeccapurple}}
+--- where
+@layer theme, layout, utilities;
+
+@layer special {
+  .item:where(.astro-xxxxxx) {
+    color: #639;
+  }
+}
+--- class
+@layer theme, layout, utilities;
+
+@layer special {
+  .item.astro-xxxxxx {
+    color: #639;
+  }
+}
+--- attribute
+@layer theme, layout, utilities;
+
+@layer special {
+  .item[data-astro-cid-xxxxxx] {
+    color: #639;
+  }
+}
+
+=== input
+@starting-style{.class{}}
+--- where
+@starting-style {
+  .class:where(.astro-xxxxxx) {
+  }
+}
+--- class
+@starting-style {
+  .class.astro-xxxxxx {
+  }
+}
+--- attribute
+@starting-style {
+  .class[data-astro-cid-xxxxxx] {
+  }
+}
+
+=== input
+.class>::before{}
+--- where
+.class:where(.astro-xxxxxx) > :where(.astro-xxxxxx):before {
+}
+--- class
+.class.astro-xxxxxx > .astro-xxxxxx:before {
+}
+--- attribute
+.class[data-astro-cid-xxxxxx] > [data-astro-cid-xxxxxx]:before {
+}
+
+=== input
+.class>:not(:first-child)::after{}
+--- where
+.class:where(.astro-xxxxxx) > :where(.astro-xxxxxx):not(:first-child):after {
+}
+--- class
+.class.astro-xxxxxx > .astro-xxxxxx:not(:first-child):after {
+}
+--- attribute
+.class[data-astro-cid-xxxxxx] > [data-astro-cid-xxxxxx]:not(:first-child):after {
+}
+
+=== input
+.class\:class:focus{}
+--- where
+.class\:class:where(.astro-xxxxxx):focus {
+}
+--- class
+.class\:class.astro-xxxxxx:focus {
+}
+--- attribute
+.class\:class[data-astro-cid-xxxxxx]:focus {
+}
+
+=== input
+nav{a{span{color:red}}}
+--- where
+nav:where(.astro-xxxxxx) {
+  & a {
+    & span {
+      color: red;
+    }
+  }
+}
+--- class
+nav.astro-xxxxxx {
+  & a {
+    & span {
+      color: red;
+    }
+  }
+}
+--- attribute
+nav[data-astro-cid-xxxxxx] {
+  & a {
+    & span {
+      color: red;
+    }
+  }
+}
+
+=== input
+.class{& .other_class{&::after{}}}
+--- where
+.class:where(.astro-xxxxxx) {
+  & .other_class {
+    &:after {
+    }
+  }
+}
+--- class
+.class.astro-xxxxxx {
+  & .other_class {
+    &:after {
+    }
+  }
+}
+--- attribute
+.class[data-astro-cid-xxxxxx] {
+  & .other_class {
+    &:after {
+    }
+  }
+}
+
+=== input
+:global(.fallback)::after{}
+--- where
+.fallback:after {
+}
+--- class
+.fallback:after {
+}
+--- attribute
+.fallback:after {
+}
+
+=== input
+:global(.fallback)::before{}
+--- where
+.fallback:before {
+}
+--- class
+.fallback:before {
+}
+--- attribute
+.fallback:before {
+}
+
+=== input
+.local:global(.global)::after{}
+--- where
+.local:where(.astro-xxxxxx).global:after {
+}
+--- class
+.local.astro-xxxxxx.global:after {
+}
+--- attribute
+.local[data-astro-cid-xxxxxx].global:after {
+}
+
+=== input
+:global(html) { @media (min-width: 640px) { color: blue } }html { background-color: lime }
+--- where
+html {
+  @media (width >= 640px) {
+    color: #00f;
+  }
+}
+
+html {
+  background-color: #0f0;
+}
+--- class
+html {
+  @media (width >= 640px) {
+    color: #00f;
+  }
+}
+
+html {
+  background-color: #0f0;
+}
+--- attribute
+html {
+  @media (width >= 640px) {
+    color: #00f;
+  }
+}
+
+html {
+  background-color: #0f0;
+}
+
+=== input
+:global(body:not(.is-light)).is-dark,:global(body:not(.is-dark)).is-light{}
+--- where
+body:not(.is-light).is-dark, body:not(.is-dark).is-light {
+}
+--- class
+body:not(.is-light).is-dark, body:not(.is-dark).is-light {
+}
+--- attribute
+body:not(.is-light).is-dark, body:not(.is-dark).is-light {
+}
+
+=== input
+:global(.theme-dark) .icon.dark, :global(html:not(.theme-dark)) .icon.light, button[aria-pressed='false'] .icon.light { color: var(--accent-text-over); }
+--- where
+.theme-dark .icon:where(.astro-xxxxxx).dark, html:not(.theme-dark) .icon:where(.astro-xxxxxx).light, button:where(.astro-xxxxxx)[aria-pressed="false"] .icon:where(.astro-xxxxxx).light {
+  color: var(--accent-text-over);
+}
+--- class
+.theme-dark .icon.astro-xxxxxx.dark, html:not(.theme-dark) .icon.astro-xxxxxx.light, button.astro-xxxxxx[aria-pressed="false"] .icon.astro-xxxxxx.light {
+  color: var(--accent-text-over);
+}
+--- attribute
+.theme-dark .icon[data-astro-cid-xxxxxx].dark, html:not(.theme-dark) .icon[data-astro-cid-xxxxxx].light, button[data-astro-cid-xxxxxx][aria-pressed="false"] .icon[data-astro-cid-xxxxxx].light {
+  color: var(--accent-text-over);
+}
+
+=== input
+.box{:is(&) .x{color:red}}
+--- where
+.box:where(.astro-xxxxxx) {
+  & .x {
+    color: red;
+  }
+}
+--- class
+.box.astro-xxxxxx {
+  & .x {
+    color: red;
+  }
+}
+--- attribute
+.box[data-astro-cid-xxxxxx] {
+  & .x {
+    color: red;
+  }
+}
+
+=== input
+.box{:where(&) .x{color:red}}
+--- where
+.box:where(.astro-xxxxxx) {
+  :where(&) .x {
+    color: red;
+  }
+}
+--- class
+.box.astro-xxxxxx {
+  :where(&) .x {
+    color: red;
+  }
+}
+--- attribute
+.box[data-astro-cid-xxxxxx] {
+  :where(&) .x {
+    color: red;
+  }
+}
+
+=== input
+.box{:not(&){color:red}}
+--- where
+.box:where(.astro-xxxxxx) {
+  :not(&) {
+    color: red;
+  }
+}
+--- class
+.box.astro-xxxxxx {
+  :not(&) {
+    color: red;
+  }
+}
+--- attribute
+.box[data-astro-cid-xxxxxx] {
+  :not(&) {
+    color: red;
+  }
+}
+
+=== input
+.box{:has(&){color:red}}
+--- where
+.box:where(.astro-xxxxxx) {
+  :has(&) {
+    color: red;
+  }
+}
+--- class
+.box.astro-xxxxxx {
+  :has(&) {
+    color: red;
+  }
+}
+--- attribute
+.box[data-astro-cid-xxxxxx] {
+  :has(&) {
+    color: red;
+  }
+}
+
+=== input
+article :global(> *){}
+--- where
+article:where(.astro-xxxxxx) > * {
+}
+--- class
+article.astro-xxxxxx > * {
+}
+--- attribute
+article[data-astro-cid-xxxxxx] > * {
+}
+
+=== input
+.panel :global(> .item:not(.hidden)){}
+--- where
+.panel:where(.astro-xxxxxx) > .item:not(.hidden) {
+}
+--- class
+.panel.astro-xxxxxx > .item:not(.hidden) {
+}
+--- attribute
+.panel[data-astro-cid-xxxxxx] > .item:not(.hidden) {
+}
+
+=== input
+.panel :global(> li:has(> a)){}
+--- where
+.panel:where(.astro-xxxxxx) > li:has( > a) {
+}
+--- class
+.panel.astro-xxxxxx > li:has( > a) {
+}
+--- attribute
+.panel[data-astro-cid-xxxxxx] > li:has( > a) {
+}
+
+=== input
+.panel :global(> .nav:not(.is-active):has(.icon)){}
+--- where
+.panel:where(.astro-xxxxxx) > .nav:not(.is-active):has(.icon) {
+}
+--- class
+.panel.astro-xxxxxx > .nav:not(.is-active):has(.icon) {
+}
+--- attribute
+.panel[data-astro-cid-xxxxxx] > .nav:not(.is-active):has(.icon) {
+}
+
+=== input
+.panel :global(> [data-state="(open)"]){}
+--- where
+.panel:where(.astro-xxxxxx) > [data-state="(open)"] {
+}
+--- class
+.panel.astro-xxxxxx > [data-state="(open)"] {
+}
+--- attribute
+.panel[data-astro-cid-xxxxxx] > [data-state="(open)"] {
+}
+
+=== input
+.a :global(+ .next){}
+--- where
+.a:where(.astro-xxxxxx) + .next {
+}
+--- class
+.a.astro-xxxxxx + .next {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx] + .next {
+}
+
+=== input
+.a :global(~ .later){}
+--- where
+.a:where(.astro-xxxxxx) ~ .later {
+}
+--- class
+.a.astro-xxxxxx ~ .later {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx] ~ .later {
+}
+
+=== input
+.one :global(> *){} .two :global(+ .x){} .three :global(~ .y){}
+--- where
+.one:where(.astro-xxxxxx) > * {
+}
+
+.two:where(.astro-xxxxxx) + .x {
+}
+
+.three:where(.astro-xxxxxx) ~ .y {
+}
+--- class
+.one.astro-xxxxxx > * {
+}
+
+.two.astro-xxxxxx + .x {
+}
+
+.three.astro-xxxxxx ~ .y {
+}
+--- attribute
+.one[data-astro-cid-xxxxxx] > * {
+}
+
+.two[data-astro-cid-xxxxxx] + .x {
+}
+
+.three[data-astro-cid-xxxxxx] ~ .y {
+}
+
+=== input
+@media (min-width: 640px) { .panel :global(> *) {} }
+--- where
+@media (width >= 640px) {
+  .panel:where(.astro-xxxxxx) > * {
+  }
+}
+--- class
+@media (width >= 640px) {
+  .panel.astro-xxxxxx > * {
+  }
+}
+--- attribute
+@media (width >= 640px) {
+  .panel[data-astro-cid-xxxxxx] > * {
+  }
+}
+
+=== input
+.class :global(.foo > .bar){}
+--- where
+.class:where(.astro-xxxxxx) .foo > .bar {
+}
+--- class
+.class.astro-xxxxxx .foo > .bar {
+}
+--- attribute
+.class[data-astro-cid-xxxxxx] .foo > .bar {
+}
+
+=== input
+.list :global(> li:nth-child(odd)){}
+--- where
+.list:where(.astro-xxxxxx) > li:nth-child(odd) {
+}
+--- class
+.list.astro-xxxxxx > li:nth-child(odd) {
+}
+--- attribute
+.list[data-astro-cid-xxxxxx] > li:nth-child(odd) {
+}
+
+=== input
+.panel :global(> .item:is(.a, .b)){}
+--- where
+.panel:where(.astro-xxxxxx) > .item:is(.a, .b) {
+}
+--- class
+.panel.astro-xxxxxx > .item:is(.a, .b) {
+}
+--- attribute
+.panel[data-astro-cid-xxxxxx] > .item:is(.a, .b) {
+}
+
+=== input
+.panel :global(> .item:where(.a, .b)){}
+--- where
+.panel:where(.astro-xxxxxx) > .item:where(.a, .b) {
+}
+--- class
+.panel.astro-xxxxxx > .item:where(.a, .b) {
+}
+--- attribute
+.panel[data-astro-cid-xxxxxx] > .item:where(.a, .b) {
+}
+
+=== input
+.panel :global(> .item:not(:has(> a))){}
+--- where
+.panel:where(.astro-xxxxxx) > .item:not(:has( > a)) {
+}
+--- class
+.panel.astro-xxxxxx > .item:not(:has( > a)) {
+}
+--- attribute
+.panel[data-astro-cid-xxxxxx] > .item:not(:has( > a)) {
+}
+
+=== input
+.panel :global(> .a + .b){}
+--- where
+.panel:where(.astro-xxxxxx) > .a + .b {
+}
+--- class
+.panel.astro-xxxxxx > .a + .b {
+}
+--- attribute
+.panel[data-astro-cid-xxxxxx] > .a + .b {
+}
+
+=== input
+.panel :global(> [data-x='(open)']){}
+--- where
+.panel:where(.astro-xxxxxx) > [data-x="(open)"] {
+}
+--- class
+.panel.astro-xxxxxx > [data-x="(open)"] {
+}
+--- attribute
+.panel[data-astro-cid-xxxxxx] > [data-x="(open)"] {
+}
+
+=== input
+.panel :global(> [data-x="a\"b"]){}
+--- where
+.panel:where(.astro-xxxxxx) > [data-x="a\"b"] {
+}
+--- class
+.panel.astro-xxxxxx > [data-x="a\"b"] {
+}
+--- attribute
+.panel[data-astro-cid-xxxxxx] > [data-x="a\"b"] {
+}
+
+=== input
+@keyframes shuffle{0%{transform:rotate(0deg);color:blue}100%{transform:rotate(360deg)}} h1{} h2{}
+--- where
+@keyframes shuffle {
+  0% {
+    transform: rotate(0);
+    color: #00f;
+  }
+
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+h1:where(.astro-xxxxxx) {
+}
+
+h2:where(.astro-xxxxxx) {
+}
+--- class
+@keyframes shuffle {
+  0% {
+    transform: rotate(0);
+    color: #00f;
+  }
+
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+h1.astro-xxxxxx {
+}
+
+h2.astro-xxxxxx {
+}
+--- attribute
+@keyframes shuffle {
+  0% {
+    transform: rotate(0);
+    color: #00f;
+  }
+
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+h1[data-astro-cid-xxxxxx] {
+}
+
+h2[data-astro-cid-xxxxxx] {
+}
+
+=== input
+.stagger > :global(*):nth-child(2n) { transform: translateY(var(--stagger-height)); }
+--- where
+.stagger:where(.astro-xxxxxx) > *:nth-child(2n) {
+  transform: translateY(var(--stagger-height));
+}
+--- class
+.stagger.astro-xxxxxx > *:nth-child(2n) {
+  transform: translateY(var(--stagger-height));
+}
+--- attribute
+.stagger[data-astro-cid-xxxxxx] > *:nth-child(2n) {
+  transform: translateY(var(--stagger-height));
+}
+
+=== input
+:global(*):nth-child(2n){}
+--- where
+*:nth-child(2n) {
+}
+--- class
+*:nth-child(2n) {
+}
+--- attribute
+*:nth-child(2n) {
+}
+
+=== input
+:global(*):not(.skip){}
+--- where
+*:not(.skip) {
+}
+--- class
+*:not(.skip) {
+}
+--- attribute
+*:not(.skip) {
+}
+
+=== input
+@layer starlight.components { .stagger > :global(*):nth-child(2n) {} }
+--- where
+@layer starlight.components {
+  .stagger:where(.astro-xxxxxx) > *:nth-child(2n) {
+  }
+}
+--- class
+@layer starlight.components {
+  .stagger.astro-xxxxxx > *:nth-child(2n) {
+  }
+}
+--- attribute
+@layer starlight.components {
+  .stagger[data-astro-cid-xxxxxx] > *:nth-child(2n) {
+  }
+}
+
+=== input
+.stagger > :global(*:nth-child(2n)) {}
+--- where
+.stagger:where(.astro-xxxxxx) > *:nth-child(2n) {
+}
+--- class
+.stagger.astro-xxxxxx > *:nth-child(2n) {
+}
+--- attribute
+.stagger[data-astro-cid-xxxxxx] > *:nth-child(2n) {
+}
+
+=== input
+:global(.host):has(> .child){}
+--- where
+.host:has( > .child) {
+}
+--- class
+.host:has( > .child) {
+}
+--- attribute
+.host:has( > .child) {
+}
+
+=== input
+:global(.host):has([type="search"]){}
+--- where
+.host:has([type="search"]) {
+}
+--- class
+.host:has([type="search"]) {
+}
+--- attribute
+.host:has([type="search"]) {
+}
+
+=== input
+:global(.foo):hover{}
+--- where
+.foo:hover {
+}
+--- class
+.foo:hover {
+}
+--- attribute
+.foo:hover {
+}
+
+=== input
+:global(.foo):is(.bar, .baz){}
+--- where
+.foo:is(.bar, .baz) {
+}
+--- class
+.foo:is(.bar, .baz) {
+}
+--- attribute
+.foo:is(.bar, .baz) {
+}
+
+=== input
+:global(main):has(.foo){}
+--- where
+main:has(.foo) {
+}
+--- class
+main:has(.foo) {
+}
+--- attribute
+main:has(.foo) {
+}
+
+=== input
+:global(a):not(.foo):not(.bar){}
+--- where
+a:not(.foo):not(.bar) {
+}
+--- class
+a:not(.foo):not(.bar) {
+}
+--- attribute
+a:not(.foo):not(.bar) {
+}
+
+=== input
+:global(tr):nth-of-type(n + 2){}
+--- where
+tr:nth-of-type(n+2) {
+}
+--- class
+tr:nth-of-type(n+2) {
+}
+--- attribute
+tr:nth-of-type(n+2) {
+}
+
+=== input
+:global(td):nth-of-type(1){}
+--- where
+td:first-of-type {
+}
+--- class
+td:first-of-type {
+}
+--- attribute
+td:first-of-type {
+}
+
+=== input
+:global([class*="foo-"]):not(.bar){}
+--- where
+[class*="foo-"]:not(.bar) {
+}
+--- class
+[class*="foo-"]:not(.bar) {
+}
+--- attribute
+[class*="foo-"]:not(.bar) {
+}
+
+=== input
+:global(br) + :global(strong){}
+--- where
+br + strong {
+}
+--- class
+br + strong {
+}
+--- attribute
+br + strong {
+}
+
+=== input
+:global(.foo).is-active{}
+--- where
+.foo.is-active {
+}
+--- class
+.foo.is-active {
+}
+--- attribute
+.foo.is-active {
+}
+
+=== input
+:global(.foo):hover .child{}
+--- where
+.foo:hover .child:where(.astro-xxxxxx) {
+}
+--- class
+.foo:hover .child.astro-xxxxxx {
+}
+--- attribute
+.foo:hover .child[data-astro-cid-xxxxxx] {
+}
+
+=== input
+.a:not(:global(.foo)){}
+--- where
+.a:where(.astro-xxxxxx):not(.foo) {
+}
+--- class
+.a.astro-xxxxxx:not(.foo) {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:not(.foo) {
+}
+
+=== input
+.a:is(:global(.foo), .bar){}
+--- where
+.a:where(.astro-xxxxxx):is(.foo, .bar) {
+}
+--- class
+.a.astro-xxxxxx:is(.foo, .bar) {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:is(.foo, .bar) {
+}
+
+=== input
+.a:where(:global(.foo)){}
+--- where
+.a:where(.astro-xxxxxx):where(.foo) {
+}
+--- class
+.a.astro-xxxxxx:where(.foo) {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:where(.foo) {
+}
+
+=== input
+.a:has(:global(.child)){}
+--- where
+.a:where(.astro-xxxxxx):has(.child) {
+}
+--- class
+.a.astro-xxxxxx:has(.child) {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:has(.child) {
+}
+
+=== input
+.a:-webkit-any(:global(.foo)){}
+--- where
+.a:where(.astro-xxxxxx):-webkit-any(.foo) {
+}
+--- class
+.a.astro-xxxxxx:-webkit-any(.foo) {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:-webkit-any(.foo) {
+}
+
+=== input
+.button:not(:global(.disabled)){}
+--- where
+.button:where(.astro-xxxxxx):not(.disabled) {
+}
+--- class
+.button.astro-xxxxxx:not(.disabled) {
+}
+--- attribute
+.button[data-astro-cid-xxxxxx]:not(.disabled) {
+}
+
+=== input
+.a:has(.child){}
+--- where
+.a:where(.astro-xxxxxx):has(.child) {
+}
+--- class
+.a.astro-xxxxxx:has(.child) {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:has(.child) {
+}
+
+=== input
+.a:has(:global(.b) .c){}
+--- where
+.a:where(.astro-xxxxxx):has(.b .c) {
+}
+--- class
+.a.astro-xxxxxx:has(.b .c) {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:has(.b .c) {
+}
+
+=== input
+.a:is(:global(.b), .c) .d{}
+--- where
+.a:where(.astro-xxxxxx):is(.b, .c) .d:where(.astro-xxxxxx) {
+}
+--- class
+.a.astro-xxxxxx:is(.b, .c) .d.astro-xxxxxx {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:is(.b, .c) .d[data-astro-cid-xxxxxx] {
+}
+
+=== input
+.a:has(:global(.b, .c)){}
+--- where
+.a:where(.astro-xxxxxx):has(.b, .c) {
+}
+--- class
+.a.astro-xxxxxx:has(.b, .c) {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:has(.b, .c) {
+}
+
+=== input
+.a:not(:global(.b, .c)){}
+--- where
+.a:where(.astro-xxxxxx):not(.b, .c) {
+}
+--- class
+.a.astro-xxxxxx:not(.b, .c) {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:not(.b, .c) {
+}
+
+=== input
+.a:is(:global(.b, .c), .d){}
+--- where
+.a:where(.astro-xxxxxx):is(.b, .c, .d) {
+}
+--- class
+.a.astro-xxxxxx:is(.b, .c, .d) {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:is(.b, .c, .d) {
+}
+
+=== input
+.a:not(:is(:global(.b), .c)){}
+--- where
+.a:where(.astro-xxxxxx):not(:is(.b, .c)) {
+}
+--- class
+.a.astro-xxxxxx:not(:is(.b, .c)) {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:not(:is(.b, .c)) {
+}
+
+=== input
+.panel :global(> .item:not(:global(.hidden))){}
+--- where
+.panel:where(.astro-xxxxxx) > .item:not(.hidden) {
+}
+--- class
+.panel.astro-xxxxxx > .item:not(.hidden) {
+}
+--- attribute
+.panel[data-astro-cid-xxxxxx] > .item:not(.hidden) {
+}
+
+=== input
+.a:has(:global(.b))::after{}
+--- where
+.a:where(.astro-xxxxxx):has(.b):after {
+}
+--- class
+.a.astro-xxxxxx:has(.b):after {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:has(.b):after {
+}
+
+=== input
+.a:has(:global(.b)) > .c{}
+--- where
+.a:where(.astro-xxxxxx):has(.b) > .c:where(.astro-xxxxxx) {
+}
+--- class
+.a.astro-xxxxxx:has(.b) > .c.astro-xxxxxx {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:has(.b) > .c[data-astro-cid-xxxxxx] {
+}
+
+=== input
+@media (min-width: 640px) { .a:has(+ :global(h4)) {} }
+--- where
+@media (width >= 640px) {
+  .a:where(.astro-xxxxxx):has( + h4) {
+  }
+}
+--- class
+@media (width >= 640px) {
+  .a.astro-xxxxxx:has( + h4) {
+  }
+}
+--- attribute
+@media (width >= 640px) {
+  .a[data-astro-cid-xxxxxx]:has( + h4) {
+  }
+}
+
+=== input
+:global(.x):is(*):hover{}
+--- where
+.x:is(*):hover {
+}
+--- class
+.x:is(*):hover {
+}
+--- attribute
+.x:is(*):hover {
+}
+
+=== input
+.x:is(*):hover{}
+--- where
+.x:where(.astro-xxxxxx):is(*):hover {
+}
+--- class
+.x.astro-xxxxxx:is(*):hover {
+}
+--- attribute
+.x[data-astro-cid-xxxxxx]:is(*):hover {
+}
+
+=== input
+.panel :global(> /* hi */ .item){}
+--- where
+.panel:where(.astro-xxxxxx) > .item {
+}
+--- class
+.panel.astro-xxxxxx > .item {
+}
+--- attribute
+.panel[data-astro-cid-xxxxxx] > .item {
+}
+
+=== input
+h3:has(+ :global(h4)){color:red}
+--- where
+h3:where(.astro-xxxxxx):has( + h4) {
+  color: red;
+}
+--- class
+h3.astro-xxxxxx:has( + h4) {
+  color: red;
+}
+--- attribute
+h3[data-astro-cid-xxxxxx]:has( + h4) {
+  color: red;
+}
+
+=== input
+.a:has(> :global(.child)){}
+--- where
+.a:where(.astro-xxxxxx):has( > .child) {
+}
+--- class
+.a.astro-xxxxxx:has( > .child) {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:has( > .child) {
+}
+
+=== input
+.a:has(~ :global(.sib)){}
+--- where
+.a:where(.astro-xxxxxx):has( ~ .sib) {
+}
+--- class
+.a.astro-xxxxxx:has( ~ .sib) {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:has( ~ .sib) {
+}
+
+=== input
+.a:has(:global(> .child)){}
+--- where
+.a:where(.astro-xxxxxx):has( > .child) {
+}
+--- class
+.a.astro-xxxxxx:has( > .child) {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:has( > .child) {
+}
+
+=== input
+.a:has(:global(> .b, ~ .c)){}
+--- where
+.a:where(.astro-xxxxxx):has( > .b,  ~ .c) {
+}
+--- class
+.a.astro-xxxxxx:has( > .b,  ~ .c) {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:has( > .b,  ~ .c) {
+}
+
+=== input
+.a:has(:global()){}
+--- where
+.a:where(.astro-xxxxxx):has(:global()) {
+}
+--- class
+.a.astro-xxxxxx:has(:global()) {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:has(:global()) {
+}
+
+=== input
+:global(:global(.x)){}
+--- where
+.x {
+}
+--- class
+.x {
+}
+--- attribute
+.x {
+}
+
+=== input
+:global(:global(.x)).foo{}
+--- where
+.x.foo {
+}
+--- class
+.x.foo {
+}
+--- attribute
+.x.foo {
+}
+
+=== input
+:global(a)[role="button"]{}
+--- where
+a[role="button"] {
+}
+--- class
+a[role="button"] {
+}
+--- attribute
+a[role="button"] {
+}
+
+=== input
+section > :global(a)[role="button"]{}
+--- where
+section:where(.astro-xxxxxx) > a[role="button"] {
+}
+--- class
+section.astro-xxxxxx > a[role="button"] {
+}
+--- attribute
+section[data-astro-cid-xxxxxx] > a[role="button"] {
+}
+
+=== input
+:global(a).cls{}
+--- where
+a.cls {
+}
+--- class
+a.cls {
+}
+--- attribute
+a.cls {
+}
+
+=== input
+:global(a)#id{}
+--- where
+a#id {
+}
+--- class
+a#id {
+}
+--- attribute
+a#id {
+}
+
+=== input
+:global(a).b.c{}
+--- where
+a.b.c {
+}
+--- class
+a.b.c {
+}
+--- attribute
+a.b.c {
+}
+
+=== input
+.local:global(.global).bar{}
+--- where
+.local:where(.astro-xxxxxx).global.bar {
+}
+--- class
+.local.astro-xxxxxx.global.bar {
+}
+--- attribute
+.local[data-astro-cid-xxxxxx].global.bar {
+}
+
+=== input
+.local:global(.global)[data-x]{}
+--- where
+.local:where(.astro-xxxxxx).global[data-x] {
+}
+--- class
+.local.astro-xxxxxx.global[data-x] {
+}
+--- attribute
+.local[data-astro-cid-xxxxxx].global[data-x] {
+}
+
+=== input
+:global(ul, ol){}
+--- where
+ul, ol {
+}
+--- class
+ul, ol {
+}
+--- attribute
+ul, ol {
+}
+
+=== input
+.x :global(ul, ol){}
+--- where
+.x:where(.astro-xxxxxx) ul, .x:where(.astro-xxxxxx) ol {
+}
+--- class
+.x.astro-xxxxxx ul, .x.astro-xxxxxx ol {
+}
+--- attribute
+.x[data-astro-cid-xxxxxx] ul, .x[data-astro-cid-xxxxxx] ol {
+}
+
+=== input
+.x :global(ul, ol) .y{}
+--- where
+.x:where(.astro-xxxxxx) ul .y:where(.astro-xxxxxx), .x:where(.astro-xxxxxx) ol .y:where(.astro-xxxxxx) {
+}
+--- class
+.x.astro-xxxxxx ul .y.astro-xxxxxx, .x.astro-xxxxxx ol .y.astro-xxxxxx {
+}
+--- attribute
+.x[data-astro-cid-xxxxxx] ul .y[data-astro-cid-xxxxxx], .x[data-astro-cid-xxxxxx] ol .y[data-astro-cid-xxxxxx] {
+}
+
+=== input
+:global(ul, ol).cls{}
+--- where
+ul.cls, ol.cls {
+}
+--- class
+ul.cls, ol.cls {
+}
+--- attribute
+ul.cls, ol.cls {
+}
+
+=== input
+:global(div, span):hover{}
+--- where
+div:hover, span:hover {
+}
+--- class
+div:hover, span:hover {
+}
+--- attribute
+div:hover, span:hover {
+}
+
+=== input
+.a :global(ul, ol), .b :global(p){}
+--- where
+.a:where(.astro-xxxxxx) ul, .a:where(.astro-xxxxxx) ol, .b:where(.astro-xxxxxx) p {
+}
+--- class
+.a.astro-xxxxxx ul, .a.astro-xxxxxx ol, .b.astro-xxxxxx p {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx] ul, .a[data-astro-cid-xxxxxx] ol, .b[data-astro-cid-xxxxxx] p {
+}
+
+=== input
+:global(a, b) :global(c, d){}
+--- where
+a c, a d, b c, b d {
+}
+--- class
+a c, a d, b c, b d {
+}
+--- attribute
+a c, a d, b c, b d {
+}
+
+=== input
+.x :global(:is(ul, ol)){}
+--- where
+.x:where(.astro-xxxxxx) :is(ul, ol) {
+}
+--- class
+.x.astro-xxxxxx :is(ul, ol) {
+}
+--- attribute
+.x[data-astro-cid-xxxxxx] :is(ul, ol) {
+}
+
+=== input
+.panel :global(> .a, > .b){}
+--- where
+.panel:where(.astro-xxxxxx) > .a, .panel:where(.astro-xxxxxx) > .b {
+}
+--- class
+.panel.astro-xxxxxx > .a, .panel.astro-xxxxxx > .b {
+}
+--- attribute
+.panel[data-astro-cid-xxxxxx] > .a, .panel[data-astro-cid-xxxxxx] > .b {
+}
+
+=== input
+.panel :global(+ .a, ~ .b){}
+--- where
+.panel:where(.astro-xxxxxx) + .a, .panel:where(.astro-xxxxxx) ~ .b {
+}
+--- class
+.panel.astro-xxxxxx + .a, .panel.astro-xxxxxx ~ .b {
+}
+--- attribute
+.panel[data-astro-cid-xxxxxx] + .a, .panel[data-astro-cid-xxxxxx] ~ .b {
+}
+
+=== input
+.panel :global(> .a, .b){}
+--- where
+.panel:where(.astro-xxxxxx) > .a, .panel:where(.astro-xxxxxx) .b {
+}
+--- class
+.panel.astro-xxxxxx > .a, .panel.astro-xxxxxx .b {
+}
+--- attribute
+.panel[data-astro-cid-xxxxxx] > .a, .panel[data-astro-cid-xxxxxx] .b {
+}
+
+=== input
+.panel :global(> [data-x="a,b"], > .c){}
+--- where
+.panel:where(.astro-xxxxxx) > [data-x="a,b"], .panel:where(.astro-xxxxxx) > .c {
+}
+--- class
+.panel.astro-xxxxxx > [data-x="a,b"], .panel.astro-xxxxxx > .c {
+}
+--- attribute
+.panel[data-astro-cid-xxxxxx] > [data-x="a,b"], .panel[data-astro-cid-xxxxxx] > .c {
+}
+
+=== input
+.panel :global(> :is(a, b), > .c){}
+--- where
+.panel:where(.astro-xxxxxx) > :is(a, b), .panel:where(.astro-xxxxxx) > .c {
+}
+--- class
+.panel.astro-xxxxxx > :is(a, b), .panel.astro-xxxxxx > .c {
+}
+--- attribute
+.panel[data-astro-cid-xxxxxx] > :is(a, b), .panel[data-astro-cid-xxxxxx] > .c {
+}
+
+=== input
+.a:global(.x, .y){}
+--- where
+.a:where(.astro-xxxxxx).x, .a:where(.astro-xxxxxx).y {
+}
+--- class
+.a.astro-xxxxxx.x, .a.astro-xxxxxx.y {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx].x, .a[data-astro-cid-xxxxxx].y {
+}
+
+=== input
+:global(ul,){}
+--- where
+ul {
+}
+--- class
+ul {
+}
+--- attribute
+ul {
+}
+
+=== input
+.a :global(> .b) {}
+--- where
+.a:where(.astro-xxxxxx) > .b {
+}
+--- class
+.a.astro-xxxxxx > .b {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx] > .b {
+}
+
+=== input
+:global(+ .b) .c {}
+--- where
+.b + .c:where(.astro-xxxxxx)  {
+}
+--- class
+.b + .c.astro-xxxxxx  {
+}
+--- attribute
+.b + .c[data-astro-cid-xxxxxx]  {
+}
+
+=== input
+.a:global(> b, c) {}
+--- where
+.a:where(.astro-xxxxxx) > b, .a:where(.astro-xxxxxx)c {
+}
+--- class
+.a.astro-xxxxxx > b, .a.astro-xxxxxxc {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx] > b, .a[data-astro-cid-xxxxxx]c {
+}
+
+=== input
+:global(> .a) :global(> .b) {}
+--- where
+.a > .b >  {
+}
+--- class
+.a > .b >  {
+}
+--- attribute
+.a > .b >  {
+}
+
+=== input
+.x :global(> .a, ~ .b) :global(c, d) {}
+--- where
+.x:where(.astro-xxxxxx) > .a c, .x:where(.astro-xxxxxx) > .a d, .x:where(.astro-xxxxxx) ~ .b c, .x:where(.astro-xxxxxx) ~ .b d {
+}
+--- class
+.x.astro-xxxxxx > .a c, .x.astro-xxxxxx > .a d, .x.astro-xxxxxx ~ .b c, .x.astro-xxxxxx ~ .b d {
+}
+--- attribute
+.x[data-astro-cid-xxxxxx] > .a c, .x[data-astro-cid-xxxxxx] > .a d, .x[data-astro-cid-xxxxxx] ~ .b c, .x[data-astro-cid-xxxxxx] ~ .b d {
+}
+
+=== input
+:has(:global(> .a)) {}
+--- where
+:where(.astro-xxxxxx):has( > .a) {
+}
+--- class
+.astro-xxxxxx:has( > .a) {
+}
+--- attribute
+[data-astro-cid-xxxxxx]:has( > .a) {
+}
+
+=== input
+.a:has(:global(> .b, + .c)) {}
+--- where
+.a:where(.astro-xxxxxx):has( > .b,  + .c) {
+}
+--- class
+.a.astro-xxxxxx:has( > .b,  + .c) {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:has( > .b,  + .c) {
+}
+
+=== input
+:is(:global(~ .x)) .y {}
+--- where
+:where(.astro-xxxxxx):is(:scope ~ .x) .y:where(.astro-xxxxxx) {
+}
+--- class
+.astro-xxxxxx:is(:scope ~ .x) .y.astro-xxxxxx {
+}
+--- attribute
+[data-astro-cid-xxxxxx]:is(:scope ~ .x) .y[data-astro-cid-xxxxxx] {
+}
+
+=== input
+:not(:global(> a)) {}
+--- where
+:where(.astro-xxxxxx):not(:scope > a) {
+}
+--- class
+.astro-xxxxxx:not(:scope > a) {
+}
+--- attribute
+[data-astro-cid-xxxxxx]:not(:scope > a) {
+}
+
+=== input
+.a :where(:global(> .b)) {}
+--- where
+.a:where(.astro-xxxxxx) :where(.astro-xxxxxx):where(:scope > .b) {
+}
+--- class
+.a.astro-xxxxxx .astro-xxxxxx:where(:scope > .b) {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx] [data-astro-cid-xxxxxx]:where(:scope > .b) {
+}
+
+=== input
+:global(.a :global(> .b)) {}
+--- where
+.a > .b {
+}
+--- class
+.a > .b {
+}
+--- attribute
+.a > .b {
+}
+
+=== input
+.p :global(*) {}
+--- where
+.p:where(.astro-xxxxxx) * {
+}
+--- class
+.p.astro-xxxxxx * {
+}
+--- attribute
+.p[data-astro-cid-xxxxxx] * {
+}
+
+=== input
+:global(*):hover {}
+--- where
+*:hover {
+}
+--- class
+*:hover {
+}
+--- attribute
+*:hover {
+}
+
+=== input
+:global(*::before) {}
+--- where
+:before {
+}
+--- class
+:before {
+}
+--- attribute
+:before {
+}
+
+=== input
+:global(*:not(.a)) {}
+--- where
+*:not(.a) {
+}
+--- class
+*:not(.a) {
+}
+--- attribute
+*:not(.a) {
+}
+
+=== input
+.a :global(*):nth-child(2n) {}
+--- where
+.a:where(.astro-xxxxxx) *:nth-child(2n) {
+}
+--- class
+.a.astro-xxxxxx *:nth-child(2n) {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx] *:nth-child(2n) {
+}
+
+=== input
+.a:is(:global(*:hover)) {}
+--- where
+.a:where(.astro-xxxxxx):hover {
+}
+--- class
+.a.astro-xxxxxx:hover {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:hover {
+}
+
+=== input
+:global(*), :global(*):focus-visible {}
+--- where
+*, *:focus-visible {
+}
+--- class
+*, *:focus-visible {
+}
+--- attribute
+*, *:focus-visible {
+}
+
+=== input
+.a { :global(.b) & { color: red } }
+--- where
+.a:where(.astro-xxxxxx) {
+  .b & {
+    color: red;
+  }
+}
+--- class
+.a.astro-xxxxxx {
+  .b & {
+    color: red;
+  }
+}
+--- attribute
+.a[data-astro-cid-xxxxxx] {
+  .b & {
+    color: red;
+  }
+}
+
+=== input
+.a { & :global(> .b) { color: red } }
+--- where
+.a:where(.astro-xxxxxx) {
+  & > .b {
+    color: red;
+  }
+}
+--- class
+.a.astro-xxxxxx {
+  & > .b {
+    color: red;
+  }
+}
+--- attribute
+.a[data-astro-cid-xxxxxx] {
+  & > .b {
+    color: red;
+  }
+}
+
+=== input
+.a { .b :global(.c) { color: red } }
+--- where
+.a:where(.astro-xxxxxx) {
+  & .b .c {
+    color: red;
+  }
+}
+--- class
+.a.astro-xxxxxx {
+  & .b .c {
+    color: red;
+  }
+}
+--- attribute
+.a[data-astro-cid-xxxxxx] {
+  & .b .c {
+    color: red;
+  }
+}
+
+=== input
+@media (width >= 640px) { :global(.a) .b {} .c { :global(.d) & {} } }
+--- where
+@media (width >= 640px) {
+  .a .b:where(.astro-xxxxxx) {
+  }
+
+  .c:where(.astro-xxxxxx) {
+    .d & {
+    }
+  }
+}
+--- class
+@media (width >= 640px) {
+  .a .b.astro-xxxxxx {
+  }
+
+  .c.astro-xxxxxx {
+    .d & {
+    }
+  }
+}
+--- attribute
+@media (width >= 640px) {
+  .a .b[data-astro-cid-xxxxxx] {
+  }
+
+  .c[data-astro-cid-xxxxxx] {
+    .d & {
+    }
+  }
+}
+
+=== input
+@supports (display: grid) { .a :global(.b) {} }
+--- where
+@supports (display: grid) {
+  .a:where(.astro-xxxxxx) .b {
+  }
+}
+--- class
+@supports (display: grid) {
+  .a.astro-xxxxxx .b {
+  }
+}
+--- attribute
+@supports (display: grid) {
+  .a[data-astro-cid-xxxxxx] .b {
+  }
+}
+
+=== input
+@layer base { .a, :global(.b) {} }
+--- where
+@layer base {
+  .a:where(.astro-xxxxxx), .b {
+  }
+}
+--- class
+@layer base {
+  .a.astro-xxxxxx, .b {
+  }
+}
+--- attribute
+@layer base {
+  .a[data-astro-cid-xxxxxx], .b {
+  }
+}
+
+=== input
+@container card (width > 20rem) { .a > :global(.b) {} }
+--- where
+@container card (width > 20rem) {
+  .a:where(.astro-xxxxxx) > .b {
+  }
+}
+--- class
+@container card (width > 20rem) {
+  .a.astro-xxxxxx > .b {
+  }
+}
+--- attribute
+@container card (width > 20rem) {
+  .a[data-astro-cid-xxxxxx] > .b {
+  }
+}
+
+=== input
+@scope (.card) { .a {} }
+--- where
+@scope (.card:where(.astro-xxxxxx)) {
+  .a:where(.astro-xxxxxx) {
+  }
+}
+--- class
+@scope (.card.astro-xxxxxx) {
+  .a.astro-xxxxxx {
+  }
+}
+--- attribute
+@scope (.card[data-astro-cid-xxxxxx]) {
+  .a[data-astro-cid-xxxxxx] {
+  }
+}
+
+=== input
+@keyframes spin { from { transform: rotate(0deg) } to { transform: rotate(360deg) } }
+--- where
+@keyframes spin {
+  from {
+    transform: rotate(0);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+--- class
+@keyframes spin {
+  from {
+    transform: rotate(0);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+--- attribute
+@keyframes spin {
+  from {
+    transform: rotate(0);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+=== input
+@font-face { font-family: X; src: url(x.woff2) }
+--- where
+@font-face {
+  font-family: X;
+  src: url("x.woff2");
+}
+--- class
+@font-face {
+  font-family: X;
+  src: url("x.woff2");
+}
+--- attribute
+@font-face {
+  font-family: X;
+  src: url("x.woff2");
+}
+
+=== input
+@page :first { margin: 0 }
+--- where
+@page :first {
+  margin: 0;
+}
+--- class
+@page :first {
+  margin: 0;
+}
+--- attribute
+@page :first {
+  margin: 0;
+}
+
+=== input
+.a::part(x):hover {}
+--- where
+.a:where(.astro-xxxxxx)::part(x):hover {
+}
+--- class
+.a.astro-xxxxxx::part(x):hover {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]::part(x):hover {
+}
+
+=== input
+::slotted(.x) {}
+--- where
+:where(.astro-xxxxxx)::slotted(.x) {
+}
+--- class
+.astro-xxxxxx::slotted(.x) {
+}
+--- attribute
+[data-astro-cid-xxxxxx]::slotted(.x) {
+}
+
+=== input
+.a ::slotted(.x:hover) {}
+--- where
+.a:where(.astro-xxxxxx) :where(.astro-xxxxxx)::slotted(.x:hover) {
+}
+--- class
+.a.astro-xxxxxx .astro-xxxxxx::slotted(.x:hover) {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx] [data-astro-cid-xxxxxx]::slotted(.x:hover) {
+}
+
+=== input
+:global(.a)::after {}
+--- where
+.a:after {
+}
+--- class
+.a:after {
+}
+--- attribute
+.a:after {
+}
+
+=== input
+.a::before:hover {}
+--- where
+.a:where(.astro-xxxxxx):before:hover {
+}
+--- class
+.a.astro-xxxxxx:before:hover {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx]:before:hover {
+}
+
+=== input
+::view-transition-old(root) {}
+--- where
+:where(.astro-xxxxxx)::view-transition-old(root) {
+}
+--- class
+.astro-xxxxxx::view-transition-old(root) {
+}
+--- attribute
+[data-astro-cid-xxxxxx]::view-transition-old(root) {
+}
+
+=== input
+:global(.a)::part(x) {}
+--- where
+.a::part(x) {
+}
+--- class
+.a::part(x) {
+}
+--- attribute
+.a::part(x) {
+}
+
+=== input
+html body .a {}
+--- where
+html body .a:where(.astro-xxxxxx) {
+}
+--- class
+html body .a.astro-xxxxxx {
+}
+--- attribute
+html body .a[data-astro-cid-xxxxxx] {
+}
+
+=== input
+:root .a, :root {}
+--- where
+:root .a:where(.astro-xxxxxx), :root {
+}
+--- class
+:root .a.astro-xxxxxx, :root {
+}
+--- attribute
+:root .a[data-astro-cid-xxxxxx], :root {
+}
+
+=== input
+body:global(.dark) .a {}
+--- where
+body.dark .a:where(.astro-xxxxxx) {
+}
+--- class
+body.dark .a.astro-xxxxxx {
+}
+--- attribute
+body.dark .a[data-astro-cid-xxxxxx] {
+}
+
+=== input
+:global(html.dark) .a {}
+--- where
+html.dark .a:where(.astro-xxxxxx) {
+}
+--- class
+html.dark .a.astro-xxxxxx {
+}
+--- attribute
+html.dark .a[data-astro-cid-xxxxxx] {
+}
+
+=== input
+html:global(.dark) body .a {}
+--- where
+html.dark body .a:where(.astro-xxxxxx) {
+}
+--- class
+html.dark body .a.astro-xxxxxx {
+}
+--- attribute
+html.dark body .a[data-astro-cid-xxxxxx] {
+}
+
+=== input
+* {}
+--- where
+:where(.astro-xxxxxx) {
+}
+--- class
+.astro-xxxxxx {
+}
+--- attribute
+[data-astro-cid-xxxxxx] {
+}
+
+=== input
+* > * {}
+--- where
+:where(.astro-xxxxxx) > :where(.astro-xxxxxx) {
+}
+--- class
+.astro-xxxxxx > .astro-xxxxxx {
+}
+--- attribute
+[data-astro-cid-xxxxxx] > [data-astro-cid-xxxxxx] {
+}
+
+=== input
+.a * {}
+--- where
+.a:where(.astro-xxxxxx) :where(.astro-xxxxxx) {
+}
+--- class
+.a.astro-xxxxxx .astro-xxxxxx {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx] [data-astro-cid-xxxxxx] {
+}
+
+=== input
+[data-x] {}
+--- where
+:where(.astro-xxxxxx)[data-x] {
+}
+--- class
+.astro-xxxxxx[data-x] {
+}
+--- attribute
+[data-astro-cid-xxxxxx][data-x] {
+}
+
+=== input
+[data-x="y" i] {}
+--- where
+:where(.astro-xxxxxx)[data-x="y" i] {
+}
+--- class
+.astro-xxxxxx[data-x="y" i] {
+}
+--- attribute
+[data-astro-cid-xxxxxx][data-x="y" i] {
+}
+
+=== input
+.a\:b {}
+--- where
+.a\:b:where(.astro-xxxxxx) {
+}
+--- class
+.a\:b.astro-xxxxxx {
+}
+--- attribute
+.a\:b[data-astro-cid-xxxxxx] {
+}
+
+=== input
+.é {}
+--- where
+.é:where(.astro-xxxxxx) {
+}
+--- class
+.é.astro-xxxxxx {
+}
+--- attribute
+.é[data-astro-cid-xxxxxx] {
+}
+
+=== input
+:where(.a) :is(.b, .c) {}
+--- where
+:where(.astro-xxxxxx):where(.a) :where(.astro-xxxxxx):is(.b, .c) {
+}
+--- class
+.astro-xxxxxx:where(.a) .astro-xxxxxx:is(.b, .c) {
+}
+--- attribute
+[data-astro-cid-xxxxxx]:where(.a) [data-astro-cid-xxxxxx]:is(.b, .c) {
+}
+
+=== input
+:not(.a, .b) .c {}
+--- where
+:where(.astro-xxxxxx):not(.a, .b) .c:where(.astro-xxxxxx) {
+}
+--- class
+.astro-xxxxxx:not(.a, .b) .c.astro-xxxxxx {
+}
+--- attribute
+[data-astro-cid-xxxxxx]:not(.a, .b) .c[data-astro-cid-xxxxxx] {
+}
+
+=== input
+& .a {}
+--- where
+& .a {
+}
+--- class
+& .a {
+}
+--- attribute
+& .a {
+}
+
+=== input
+.a & {}
+--- where
+.a:where(.astro-xxxxxx) & {
+}
+--- class
+.a.astro-xxxxxx & {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx] & {
+}
+
+=== input
+& + & {}
+--- where
+& + & {
+}
+--- class
+& + & {
+}
+--- attribute
+& + & {
+}
+
+=== input
+:is(&) .a {}
+--- where
+& .a {
+}
+--- class
+& .a {
+}
+--- attribute
+& .a {
+}
+
+=== input
+.a { &:hover, & + .b, .c & {} }
+--- where
+.a:where(.astro-xxxxxx) {
+  &:hover, & + .b:where(.astro-xxxxxx), .c:where(.astro-xxxxxx) & {
+  }
+}
+--- class
+.a.astro-xxxxxx {
+  &:hover, & + .b.astro-xxxxxx, .c.astro-xxxxxx & {
+  }
+}
+--- attribute
+.a[data-astro-cid-xxxxxx] {
+  &:hover, & + .b[data-astro-cid-xxxxxx], .c[data-astro-cid-xxxxxx] & {
+  }
+}
+
+=== input
+.a {
+--- where
+.a:where(.astro-xxxxxx) {
+}
+--- class
+.a.astro-xxxxxx {
+}
+--- attribute
+.a[data-astro-cid-xxxxxx] {
+}
+
+=== input
+.a { color: red
+--- where
+.a:where(.astro-xxxxxx) {
+  color: red;
+}
+--- class
+.a.astro-xxxxxx {
+  color: red;
+}
+--- attribute
+.a[data-astro-cid-xxxxxx] {
+  color: red;
+}
+
+=== input
+:global( {}
+--- where
+
+--- class
+
+--- attribute
+
+
+=== input
+:global() {}
+--- where
+:where(.astro-xxxxxx):global() {
+}
+--- class
+.astro-xxxxxx:global() {
+}
+--- attribute
+[data-astro-cid-xxxxxx]:global() {
+}
+
+=== input
+}}} .a {}
+--- where
+
+--- class
+
+--- attribute
+
+
+=== input
+.a, , .b {}
+--- where
+
+--- class
+
+--- attribute
