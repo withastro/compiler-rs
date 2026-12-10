@@ -9,6 +9,7 @@
 //! These are deliberately focused spot-checks of the end-to-end pipeline; the
 //! exhaustive per-branch coverage lives in the `css_scoping` unit tests.
 
+use astro_codegen::css_scoping::scope_css;
 use astro_codegen::{ScopedStyleStrategy, TransformOptions, transform};
 use oxc_allocator::Allocator;
 use oxc_parser::Parser;
@@ -101,4 +102,26 @@ fn global_selector_list_attribute_strategy() {
         ScopedStyleStrategy::Attribute,
     );
     assert_css_snapshot!("global_selector_list_attribute_strategy", css);
+}
+
+/// Every stylesheet in `fixtures/css_scoping_cases.css` scoped with each strategy, as a
+/// broad regression net: changes to the scoping pass should leave this snapshot unchanged
+/// unless they mean to change the output.
+#[test]
+fn scope_css_cases() {
+    let mut out = String::new();
+    for case in include_str!("fixtures/css_scoping_cases.css").split("\n/* --- */\n") {
+        out.push_str("=== input\n");
+        out.push_str(case.trim_end());
+        for (name, strategy) in [
+            ("where", ScopedStyleStrategy::Where),
+            ("class", ScopedStyleStrategy::Class),
+            ("attribute", ScopedStyleStrategy::Attribute),
+        ] {
+            out.push_str(&format!("\n--- {name}\n"));
+            out.push_str(scope_css(case, "xxxxxx", strategy).trim_end());
+        }
+        out.push_str("\n\n");
+    }
+    assert_css_snapshot!("scope_css_cases", out);
 }
