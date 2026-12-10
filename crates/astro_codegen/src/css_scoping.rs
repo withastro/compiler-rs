@@ -460,14 +460,14 @@ fn flatten_selector_parse_order<'i>(selector: &Selector<'i>) -> Vec<Component<'i
         {
             flat.push(Component::Combinator(combinator));
         }
-        flat.extend(compound);
+        flat.extend(compound.iter().cloned());
     }
     flat
 }
 
-fn split_into_compounds<'i>(
-    selector: &Selector<'i>,
-) -> impl Iterator<Item = (Option<Combinator>, Vec<Component<'i>>)> {
+fn split_into_compounds<'a, 'i>(
+    selector: &'a Selector<'i>,
+) -> impl Iterator<Item = (Option<Combinator>, &'a [Component<'i>])> {
     let raw_slice = selector.iter_raw_match_order().as_slice();
     let mut combinators = selector
         .iter_raw_match_order()
@@ -478,7 +478,7 @@ fn split_into_compounds<'i>(
 
     compound_slices.enumerate().map(move |(index, compound)| {
         let combinator = if index == 0 { None } else { combinators.next() };
-        (combinator, compound.to_vec())
+        (combinator, compound)
     })
 }
 
@@ -541,7 +541,7 @@ impl<'i> Visitor<'i> for ScopeVisitor<'i> {
         let new_selectors: Vec<Selector<'i>> = selectors
             .0
             .iter()
-            .flat_map(|selector| self.scope_selector(selector))
+            .filter_map(|selector| self.scope_selector(selector))
             .collect();
 
         selectors.0 = new_selectors.into();
@@ -574,8 +574,8 @@ impl<'i> ScopeVisitor<'i> {
         Self { scope }
     }
 
-    /// Scope a single selector, potentially returning multiple selectors.
-    fn scope_selector(&self, selector: &Selector<'i>) -> Vec<Selector<'i>> {
+    /// Scope a single selector, or drop it if nothing is left.
+    fn scope_selector(&self, selector: &Selector<'i>) -> Option<Selector<'i>> {
         let compounds = split_into_compounds(selector);
         let merged = self.merge_pseudo_element_compounds(compounds);
 
@@ -587,12 +587,12 @@ impl<'i> ScopeVisitor<'i> {
             .any(|(_, compound)| compound.iter().any(|c| matches!(c, Component::Nesting)));
         let has_any_nesting = merged
             .iter()
-            .any(|(_, compound)| compound.iter().any(component_contains_nesting));
+            .any(|(_, compound)| compound.iter().any(|c| component_contains_nesting(c)));
         if has_any_nesting && !has_top_level_nesting {
-            return vec![selector.clone()];
+            return Some(selector.clone());
         }
 
-        let mut result_components: Vec<Component<'i>> = Vec::new();
+        let mut result_components = Vec::with_capacity(selector.len() + merged.len());
 
         let starts_with_bare_nesting = merged
             .first()
@@ -613,18 +613,17 @@ impl<'i> ScopeVisitor<'i> {
                 && matches!(combinator, Some(Combinator::Descendant));
 
             if skip_scope {
-                result_components.extend(compound.iter().cloned());
+                result_components.extend(compound.iter().copied().cloned());
             } else {
-                let scoped = self.scope_compound(compound);
-                result_components.extend(scoped);
+                self.scope_compound(compound, &mut result_components);
             }
         }
 
         if result_components.is_empty() {
-            return vec![];
+            return None;
         }
 
-        vec![result_components.into()]
+        Some(result_components.into())
     }
 
     /// Merge pseudo-element compounds back into the preceding compound.
@@ -634,11 +633,11 @@ impl<'i> ScopeVisitor<'i> {
     /// to the left of `::before`/`::after`, `::part(...)`, and `::slotted(...)`
     /// respectively. All three serialize as the empty string and must be re-attached
     /// to the preceding compound so scoping treats e.g. `.x::part(y)` as one unit.
-    fn merge_pseudo_element_compounds(
+    fn merge_pseudo_element_compounds<'a>(
         &self,
-        compounds: impl Iterator<Item = (Option<Combinator>, Vec<Component<'i>>)>,
-    ) -> Vec<(Option<Combinator>, Vec<Component<'i>>)> {
-        let mut result: Vec<(Option<Combinator>, Vec<Component<'i>>)> = Vec::new();
+        compounds: impl Iterator<Item = (Option<Combinator>, &'a [Component<'i>])>,
+    ) -> Vec<(Option<Combinator>, Vec<&'a Component<'i>>)> {
+        let mut result: Vec<(Option<Combinator>, Vec<&'a Component<'i>>)> = Vec::new();
 
         for (combinator, compound) in compounds {
             if matches!(
@@ -648,54 +647,47 @@ impl<'i> ScopeVisitor<'i> {
                 if let Some(last) = result.last_mut() {
                     last.1.extend(compound);
                 } else {
-                    result.push((combinator, compound));
+                    result.push((combinator, compound.iter().collect()));
                 }
             } else {
-                result.push((combinator, compound));
+                result.push((combinator, compound.iter().collect()));
             }
         }
 
         result
     }
 
-    /// Scope a single compound selector, returning the scoped components.
-    fn scope_compound(&self, compound: &[Component<'i>]) -> Vec<Component<'i>> {
+    /// Scope a single compound selector, appending the scoped components to `out`.
+    fn scope_compound(&self, compound: &[&Component<'i>], out: &mut Vec<Component<'i>>) {
         if compound.is_empty() {
-            return vec![];
+            return;
         }
 
         if self.has_nesting(compound) {
-            return self.scope_nesting_compound(compound);
+            self.scope_nesting_compound(compound, out);
+        } else if self.is_global_compound(compound) {
+            self.process_global_compound(compound, out);
+        } else if (compound.len() == 1 && matches!(compound[0], Component::Root))
+            || self.is_body_or_html(compound)
+        {
+            // `:root`, `body` and `html` are never scoped at the compound level
+            out.extend(compound.iter().copied().cloned());
+        } else {
+            self.inject_scope_into_compound(compound, out);
         }
-
-        if self.is_global_compound(compound) {
-            return self.process_global_compound(compound);
-        }
-
-        // `:root` is never scoped
-        if compound.len() == 1 && matches!(&compound[0], Component::Root) {
-            return compound.to_vec();
-        }
-
-        // `body`/`html` are never scoped at the compound level
-        if self.is_body_or_html(compound) {
-            return compound.to_vec();
-        }
-
-        self.inject_scope_into_compound(compound)
     }
 
-    fn has_nesting(&self, compound: &[Component<'_>]) -> bool {
+    fn has_nesting(&self, compound: &[&Component<'_>]) -> bool {
         compound.iter().any(|c| matches!(c, Component::Nesting))
     }
 
-    fn is_global_compound(&self, compound: &[Component<'_>]) -> bool {
+    fn is_global_compound(&self, compound: &[&Component<'_>]) -> bool {
         compound
             .iter()
             .any(|c| matches!(c, Component::NonTSPseudoClass(PseudoClass::Global { .. })))
     }
 
-    fn is_body_or_html(&self, compound: &[Component<'_>]) -> bool {
+    fn is_body_or_html(&self, compound: &[&Component<'_>]) -> bool {
         compound.iter().any(|c| match c {
             Component::LocalName(local) => {
                 let name = local.name.0.as_ref();
@@ -712,7 +704,7 @@ impl<'i> ScopeVisitor<'i> {
     /// (`:global(*:nth-child(2n))`).
     fn expand_global_inner(
         selector: &Selector<'i>,
-        trailing_sibling_pseudos: &[Component<'i>],
+        trailing_sibling_pseudos: &[&Component<'i>],
     ) -> Vec<Component<'i>> {
         let flat = flatten_selector_parse_order(selector);
         if matches!(flat.first(), Some(Component::ExplicitUniversalType))
@@ -723,12 +715,12 @@ impl<'i> ScopeVisitor<'i> {
         {
             let mut result = vec![Self::printable_global_universal()];
             result.extend(flat.into_iter().skip(1));
-            result.extend(trailing_sibling_pseudos.iter().cloned());
+            result.extend(trailing_sibling_pseudos.iter().copied().cloned());
             return result;
         }
 
         let mut result = flat;
-        result.extend(trailing_sibling_pseudos.iter().cloned());
+        result.extend(trailing_sibling_pseudos.iter().copied().cloned());
         result
     }
 
@@ -748,14 +740,14 @@ impl<'i> ScopeVisitor<'i> {
     /// has been seen, any following type/class/id/attribute selector belongs to the global
     /// compound and stays unscoped (`:global(a)[role="button"]` → `a[role="button"]`,
     /// `:global(a).cls` → `a.cls`).
-    fn process_global_compound(&self, compound: &[Component<'i>]) -> Vec<Component<'i>> {
+    fn process_global_compound(&self, compound: &[&Component<'i>], out: &mut Vec<Component<'i>>) {
         let mut result = Vec::new();
         let mut has_leading_local = false;
         let mut seen_global = false;
         let mut index = 0;
 
         while index < compound.len() {
-            let component = &compound[index];
+            let component = compound[index];
             if let Component::NonTSPseudoClass(PseudoClass::Global { selector }) = component {
                 seen_global = true;
                 let trailing_end = compound[index + 1..]
@@ -789,46 +781,46 @@ impl<'i> ScopeVisitor<'i> {
             index += 1;
         }
 
-        // After expanding :global(), check if the result contains body/html — if so, no scoping
-        if self.is_body_or_html(&result) {
-            return result;
+        // After expanding :global(), check if the result contains body/html — if so, no scoping.
+        // Otherwise scope only when there was a leading local part (e.g., `.class:global(.bar)`).
+        let result_refs: Vec<&Component<'i>> = result.iter().collect();
+        if has_leading_local && !self.is_body_or_html(&result_refs) {
+            self.inject_scope_into_compound(&result_refs, out);
+        } else {
+            out.extend(result);
         }
-
-        // Scope only when there was a leading local part (e.g., `.class:global(.bar)`).
-        if has_leading_local {
-            return self.inject_scope_into_compound(&result);
-        }
-
-        result
     }
 
     /// `&` already carries scope via the parent rule, so a compound containing
     /// `&` is returned unchanged — re-injecting scope here would require the
     /// parent element to carry the scope class, which descendants don't always do.
-    fn scope_nesting_compound(&self, compound: &[Component<'i>]) -> Vec<Component<'i>> {
-        compound.to_vec()
+    fn scope_nesting_compound(&self, compound: &[&Component<'i>], out: &mut Vec<Component<'i>>) {
+        out.extend(compound.iter().copied().cloned());
     }
 
-    /// Inject the scope component into a compound selector.
-    fn inject_scope_into_compound(&self, compound: &[Component<'i>]) -> Vec<Component<'i>> {
+    /// Inject the scope component into a compound selector, appending the result to `out`.
+    fn inject_scope_into_compound(
+        &self,
+        compound: &[&Component<'i>],
+        out: &mut Vec<Component<'i>>,
+    ) {
         let scope_component = &self.scope;
-        let mut result = Vec::new();
         let mut scoped = false;
 
         let only_pseudo = compound
             .iter()
             .all(|c| is_pseudo_class(c) || is_pseudo_element(c));
 
-        for (i, component) in compound.iter().enumerate() {
+        for (i, &component) in compound.iter().enumerate() {
             match component {
                 Component::ExplicitUniversalType => {
                     // `*` — replace with scope
-                    result.push(scope_component.clone());
+                    out.push(scope_component.clone());
                     scoped = true;
                 }
                 Component::LocalName(_) | Component::Class(_) | Component::ID(_) => {
-                    result.push(component.clone());
-                    push_scope_if_unscoped(&mut result, &mut scoped, scope_component);
+                    out.push(component.clone());
+                    push_scope_if_unscoped(out, &mut scoped, scope_component);
                 }
                 Component::AttributeInNoNamespaceExists { .. }
                 | Component::AttributeInNoNamespace { .. }
@@ -836,27 +828,25 @@ impl<'i> ScopeVisitor<'i> {
                 | Component::PseudoElement(_)
                 | Component::Part(_)
                 | Component::Slotted(_) => {
-                    push_scope_if_unscoped(&mut result, &mut scoped, scope_component);
-                    result.push(component.clone());
+                    push_scope_if_unscoped(out, &mut scoped, scope_component);
+                    out.push(component.clone());
                 }
                 Component::Root => {
-                    result.push(component.clone());
+                    out.push(component.clone());
                     scoped = true;
                 }
                 _ => {
                     if only_pseudo && i == 0 {
-                        push_scope_if_unscoped(&mut result, &mut scoped, scope_component);
+                        push_scope_if_unscoped(out, &mut scoped, scope_component);
                     }
-                    result.push(component.clone());
+                    out.push(component.clone());
                 }
             }
         }
 
         if !scoped {
-            result.push(scope_component.clone());
+            out.push(scope_component.clone());
         }
-
-        result
     }
 }
 
