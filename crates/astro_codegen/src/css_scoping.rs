@@ -77,8 +77,16 @@ fn expand_global_selector_lists<'i>(selector: &Selector<'i>) -> Vec<Selector<'i>
     let per_component: Vec<Vec<Component<'i>>> =
         flat.into_iter().map(normalize_component_options).collect();
 
-    let mut combos: Vec<Vec<Component<'i>>> = vec![Vec::new()];
-    for options in per_component {
+    let mut combos: Vec<Vec<Component<'i>>> = vec![Vec::with_capacity(per_component.len())];
+    for mut options in per_component {
+        // Most components have a single option, which extends every combination in place.
+        if options.len() == 1 {
+            let option = options.pop().unwrap();
+            for combo in &mut combos {
+                combo.push(option.clone());
+            }
+            continue;
+        }
         let mut next = Vec::with_capacity(combos.len() * options.len());
         for prefix in &combos {
             for option in &options {
