@@ -184,6 +184,9 @@ fn normalize_nested_global_selector<'i>(selector: Selector<'i>) -> Selector<'i> 
 }
 
 fn normalize_global_pseudos(selector: &mut Selector<'_>) {
+    if !selector_contains_global(selector) {
+        return;
+    }
     let flat = flatten_selector_parse_order(selector);
     let normalized: Vec<Component<'_>> = flat.into_iter().map(normalize_component).collect();
     *selector = normalized.into();
@@ -373,8 +376,7 @@ fn token_list_to_css(tokens: &TokenList<'_>) -> String {
 }
 
 fn hoist_global_leading_combinators<'i>(selector: &mut Selector<'i>) {
-    let flat = hoisted_global_components(selector);
-    if !flat.is_empty() {
+    if let Some(flat) = hoisted_global_components(selector) {
         *selector = flat.into();
     }
 }
@@ -382,7 +384,8 @@ fn hoist_global_leading_combinators<'i>(selector: &mut Selector<'i>) {
 /// A functional pseudo-class argument has no preceding compound for a hoisted combinator to
 /// attach to, so it is anchored to `:scope` (`:has(:global(> .a))` → `:has(:scope > .a)`).
 fn hoist_nested_global_leading_combinators<'i>(selector: &mut Selector<'i>) {
-    let mut flat = hoisted_global_components(selector);
+    let mut flat = hoisted_global_components(selector)
+        .unwrap_or_else(|| flatten_selector_parse_order(selector));
     if matches!(flat.first(), Some(Component::Combinator(_))) {
         flat.insert(0, Component::Scope);
     }
@@ -391,11 +394,18 @@ fn hoist_nested_global_leading_combinators<'i>(selector: &mut Selector<'i>) {
     }
 }
 
-fn hoisted_global_components<'i>(selector: &mut Selector<'i>) -> Vec<Component<'i>> {
+/// Returns `None` when no `:global()` in the selector starts with a combinator, so there is
+/// nothing to hoist.
+fn hoisted_global_components<'i>(selector: &mut Selector<'i>) -> Option<Vec<Component<'i>>> {
+    let mut has_leading_combinator = false;
     for component in selector.iter_mut_raw_match_order() {
         if let Component::NonTSPseudoClass(PseudoClass::Global { selector: inner }) = component {
             hoist_global_leading_combinators(inner);
+            has_leading_combinator |= starts_with_tree_combinator(inner);
         }
+    }
+    if !has_leading_combinator {
+        return None;
     }
 
     let mut flat = flatten_selector_parse_order(selector);
@@ -429,7 +439,16 @@ fn hoisted_global_components<'i>(selector: &mut Selector<'i>) -> Vec<Component<'
         index += 1;
     }
 
-    flat
+    Some(flat)
+}
+
+/// Selectors store compounds right to left, so a leading combinator is the last component.
+fn starts_with_tree_combinator(selector: &Selector<'_>) -> bool {
+    selector
+        .iter_raw_match_order()
+        .last()
+        .and_then(Component::as_combinator)
+        .is_some_and(|combinator| combinator.is_tree_combinator())
 }
 
 fn split_selector_leading_combinator<'i>(
