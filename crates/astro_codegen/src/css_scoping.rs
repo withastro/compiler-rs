@@ -4,8 +4,8 @@
 //! compiler's behavior. lightningcss parses the stylesheet; scoping runs as a visitor pass.
 //!
 //! `:global()` needs special handling: with CSS modules mode off it parses as an opaque
-//! `CustomFunction`, so a pre-pass re-parses its argument into a `PseudoClass::Global` and
-//! hoists any leading combinator (`:global(> *)`) out before the scope pass.
+//! `CustomFunction`, so the scope pass first re-parses its argument into a
+//! `PseudoClass::Global` and hoists any leading combinator (`:global(> *)`) out.
 
 use std::convert::Infallible;
 
@@ -32,23 +32,13 @@ fn parser_options<'a>() -> ParserOptions<'a> {
     }
 }
 
-/// Normalize `:global()` custom functions and hoist leading combinators inside them.
-struct GlobalSelectorVisitor;
-
-impl<'i> Visitor<'i> for GlobalSelectorVisitor {
-    type Error = Infallible;
-
-    fn visit_types(&self) -> VisitTypes {
-        visit_types!(SELECTORS)
-    }
-
-    fn visit_selector_list(&mut self, selectors: &mut SelectorList<'i>) -> Result<(), Self::Error> {
-        // Rebuild the rule's top-level selector list, expanding any `:global()` that wraps a
-        // selector list into one selector per item (`.x :global(ul, ol)` becomes the two
-        // selectors `.x :global(ul)` and `.x :global(ol)`).
-        let expanded = normalize_global_selectors(&selectors.0, hoist_global_leading_combinators);
-        selectors.0 = expanded.into();
-        Ok(())
+/// Normalize `:global()` custom functions in a rule's selector list and hoist leading
+/// combinators inside them, expanding any `:global()` that wraps a selector list into one
+/// selector per item (`.x :global(ul, ol)` becomes `.x :global(ul)` and `.x :global(ol)`).
+fn normalize_global_selector_list(selectors: &mut SelectorList<'_>) {
+    if selectors.0.iter().any(selector_contains_global) {
+        selectors.0 =
+            normalize_global_selectors(&selectors.0, hoist_global_leading_combinators).into();
     }
 }
 
@@ -516,9 +506,6 @@ pub fn scope_css(css: &str, scope: &str, strategy: ScopedStyleStrategy) -> Strin
         Err(_) => return css.to_string(),
     };
 
-    let mut global_visitor = GlobalSelectorVisitor;
-    let _ = stylesheet.visit(&mut global_visitor);
-
     let mut visitor = ScopeVisitor { scope, strategy };
     let _ = stylesheet.visit(&mut visitor);
 
@@ -550,6 +537,7 @@ impl<'i> Visitor<'i> for ScopeVisitor<'_> {
     }
 
     fn visit_selector_list(&mut self, selectors: &mut SelectorList<'i>) -> Result<(), Self::Error> {
+        normalize_global_selector_list(selectors);
         let new_selectors: Vec<Selector<'i>> = selectors
             .0
             .iter()
