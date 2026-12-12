@@ -33,16 +33,16 @@ oxc_syntax = { git = "https://github.com/withastro/oxc", rev = "fda989c19c36a486
 oxc_transformer = { git = "https://github.com/withastro/oxc", rev = "fda989c19c36a48628b480759c49b62e2a59892c" }
 oxc_sourcemap = "6.0.1"
 
-biome_diagnostics = { git = "https://github.com/biomejs/biome", rev = "4eadd575d6890a785998279193ceeff9d3098850" }
-biome_html_parser = { git = "https://github.com/biomejs/biome", rev = "4eadd575d6890a785998279193ceeff9d3098850" }
-biome_html_syntax = { git = "https://github.com/biomejs/biome", rev = "4eadd575d6890a785998279193ceeff9d3098850" }
-biome_js_parser = { git = "https://github.com/biomejs/biome", rev = "4eadd575d6890a785998279193ceeff9d3098850" }
-biome_parser = { git = "https://github.com/biomejs/biome", rev = "4eadd575d6890a785998279193ceeff9d3098850" }
-biome_js_syntax = { git = "https://github.com/biomejs/biome", rev = "4eadd575d6890a785998279193ceeff9d3098850" }
-biome_languages = { git = "https://github.com/biomejs/biome", rev = "4eadd575d6890a785998279193ceeff9d3098850" }
-biome_rowan = { git = "https://github.com/biomejs/biome", rev = "4eadd575d6890a785998279193ceeff9d3098850" }
-biome_string_case = { git = "https://github.com/biomejs/biome", rev = "4eadd575d6890a785998279193ceeff9d3098850" }
-biome_unicode_table = { git = "https://github.com/biomejs/biome", rev = "4eadd575d6890a785998279193ceeff9d3098850" }
+biome_diagnostics = { git = "https://github.com/biomejs/biome", rev = "522d2c6b2754ca231033724e250a231de2c1bd87" }
+biome_html_parser = { git = "https://github.com/biomejs/biome", rev = "522d2c6b2754ca231033724e250a231de2c1bd87" }
+biome_html_syntax = { git = "https://github.com/biomejs/biome", rev = "522d2c6b2754ca231033724e250a231de2c1bd87" }
+biome_js_parser = { git = "https://github.com/biomejs/biome", rev = "522d2c6b2754ca231033724e250a231de2c1bd87" }
+biome_parser = { git = "https://github.com/biomejs/biome", rev = "522d2c6b2754ca231033724e250a231de2c1bd87" }
+biome_js_syntax = { git = "https://github.com/biomejs/biome", rev = "522d2c6b2754ca231033724e250a231de2c1bd87" }
+biome_languages = { git = "https://github.com/biomejs/biome", rev = "522d2c6b2754ca231033724e250a231de2c1bd87" }
+biome_rowan = { git = "https://github.com/biomejs/biome", rev = "522d2c6b2754ca231033724e250a231de2c1bd87" }
+biome_string_case = { git = "https://github.com/biomejs/biome", rev = "522d2c6b2754ca231033724e250a231de2c1bd87" }
+biome_unicode_table = { git = "https://github.com/biomejs/biome", rev = "522d2c6b2754ca231033724e250a231de2c1bd87" }
 
 # NAPI
 napi = { version = "=3.16.3" }
