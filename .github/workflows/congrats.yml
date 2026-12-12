@@ -7,7 +7,7 @@ on:
 jobs:
   congrats:
     if: ${{ github.repository_owner == 'withastro' }}
-    uses: withastro/automation/.github/workflows/congratsbot.yml@cb9872f81cc4cfb437aae14326395e64d4c5a821 # main
+    uses: withastro/automation/.github/workflows/congratsbot.yml@f65eb9f48976cd5af8f80b85b89d4fa3cd831523 # main
     with:
       EMOJIS: '⚙️,🔩,🔧,🛠️,🧰,🗜️,🦺,<:lgtm:1121889033602215966>'
     secrets:
