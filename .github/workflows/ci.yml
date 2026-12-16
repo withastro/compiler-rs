@@ -161,6 +161,11 @@ jobs:
             target: aarch64-unknown-linux-musl
             build: pnpm run build --target aarch64-unknown-linux-musl -x
 
+          # -- FreeBSD --
+          - host: ubuntu-latest
+            target: x86_64-unknown-freebsd
+            build: pnpm run build --target x86_64-unknown-freebsd -x
+
           # -- Android --
           - host: ubuntu-latest
             target: aarch64-linux-android
@@ -215,13 +220,13 @@ jobs:
           key: ${{ matrix.settings.target }}-cargo-${{ matrix.settings.host }}-v2
 
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-        if: ${{ contains(matrix.settings.target, 'musl') }}
+        if: ${{ contains(matrix.settings.target, 'musl') || contains(matrix.settings.target, 'freebsd') }}
         with:
           version: 0.15.2
 
       - name: Install cargo-zigbuild
         uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
-        if: ${{ contains(matrix.settings.target, 'musl') }}
+        if: ${{ contains(matrix.settings.target, 'musl') || contains(matrix.settings.target, 'freebsd') }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
