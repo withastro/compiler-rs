@@ -8,7 +8,7 @@ use element::render_element;
 pub(crate) use extracted::{script_type_for_attr, style_lang_for_attr};
 use text::{comment_trivia_ranges, emit_source_gap};
 
-use biome_html_syntax::HtmlRoot;
+use biome_html_syntax::{AnyHtmlRootItem, HtmlRoot};
 use biome_rowan::{AstNode, AstNodeList};
 
 use crate::ConvertOptions;
@@ -39,14 +39,16 @@ pub(crate) fn render_root(
     let public_name = alias.as_deref().unwrap_or(&component_name);
     printer.watch_name(public_name);
     let frontmatter = frontmatter::render(printer, frontmatter_node.as_ref(), alias.as_deref());
-    let body = root.html();
+    let body = root.items();
     let body_text_start = frontmatter.body_text_start;
     // A childless body still needs its `<Fragment>` when comment trivia remains.
-    let has_body_children = body.iter().next().is_some()
-        || printer
-            .comment_ranges
-            .iter()
-            .any(|range| range_start(*range) >= body_text_start);
+    let has_body_children = body.iter().any(|item| {
+        item.as_any_html_element()
+            .is_some_and(|element| element.as_html_processing_instruction().is_none())
+    }) || printer
+        .comment_ranges
+        .iter()
+        .any(|range| range_start(*range) >= body_text_start);
     let body_start;
     let terminator_anchor;
 
@@ -64,24 +66,14 @@ pub(crate) fn render_root(
         body_start = printer.position();
 
         let mut prev_end = body_text_start;
-        if let Some(instruction) = root.processing_instruction() {
-            let instruction_range = instruction.range();
-            emit_source_gap(printer, prev_end, range_start(instruction_range));
-            render_element(printer, instruction.into());
-            prev_end = u32::from(instruction_range.end());
-        }
-        // TSX has no doctype syntax, so the directive must not reach the output.
-        // Its surrounding source gaps remain mapped, including their line breaks.
-        if let Some(directive) = root.directive() {
-            let directive_range = directive.range();
-            emit_source_gap(printer, prev_end, range_start(directive_range));
-            prev_end = prev_end.max(u32::from(directive_range.end()));
-        }
-        for element in body.iter() {
-            let element_range = element.range();
-            emit_source_gap(printer, prev_end, range_start(element_range));
-            render_element(printer, element);
-            prev_end = u32::from(element_range.end());
+        for item in body.iter() {
+            let range = item.range();
+            emit_source_gap(printer, prev_end, range_start(range));
+            // TSX has no doctype syntax. Keep source gaps on both sides of the directive.
+            if let AnyHtmlRootItem::AnyHtmlElement(element) = item {
+                render_element(printer, element);
+            }
+            prev_end = u32::from(range.end());
         }
         emit_source_gap(printer, prev_end, printer.source.len() as u32);
         // Keep the closing wrapper on its own line. A trailing source newline

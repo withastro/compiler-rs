@@ -377,22 +377,30 @@ fn emit_jsx_attributes(printer: &mut Printer, attributes: &JsxAttributeList, bas
                 emit_plain_jsx_attribute(printer, attribute, base);
             }
             AnyJsxAttribute::JsxShorthandAttribute(shorthand) => {
-                if let Ok(name) = shorthand.name()
-                    && let Ok(token) = name.value_token()
-                {
-                    let text = token.text_trimmed().to_string();
-                    let start = abs(base, token.text_trimmed_range().start());
+                if let Ok(expression) = shorthand.expression() {
+                    let text = expression.syntax().text_trimmed().to_string();
+                    let start = abs(base, expression.syntax().text_trimmed_range().start());
                     if let Ok(l_curly) = shorthand.l_curly_token() {
                         for piece in l_curly.leading_trivia().pieces() {
                             emit_trivia(printer, &piece, base, false);
                         }
                     }
-                    printer.write_with_mapping(&text, start);
-                    printer.map_nil();
-                    printer.write("={");
-                    printer.write_with_mapping(&text, start);
-                    printer.map_nil();
-                    printer.write("}");
+                    if is_valid_tsx_attribute_name(&text) {
+                        printer.write_with_mapping(&text, start);
+                        printer.map_nil();
+                        printer.write("={");
+                        printer.write_with_mapping(&text, start);
+                        printer.map_nil();
+                        printer.write("}");
+                    } else {
+                        printer.map_nil();
+                        printer.write("{...{");
+                        printer.write_js_string_with_mapping(&text, start);
+                        printer.write(":(");
+                        emit_node(printer, expression.syntax(), base, false);
+                        printer.map_nil();
+                        printer.write(")}}");
+                    }
                 }
             }
             AnyJsxAttribute::JsxSpreadAttribute(spread) => {
@@ -667,6 +675,25 @@ mod tests {
                 "a lone element was wrapped for {input:?}:\n{actual}"
             );
         }
+    }
+
+    #[test]
+    fn nested_comment_only_expressions_become_jsx_comments() {
+        for input in ["{<span>{<!-- x -->}</span>}", "{<>{<!-- x -->}</>}"] {
+            let result = convert(input);
+            assert!(result.code.contains("{/** x */}"), "{}", result.code);
+        }
+    }
+
+    #[test]
+    fn nested_shorthand_attributes_preserve_the_expression() {
+        let result = convert("{<Card {title} {post.name} />}");
+        assert!(result.code.contains("title={title}"), "{}", result.code);
+        assert!(
+            result.code.contains(r#""post.name":(post.name)"#),
+            "{}",
+            result.code
+        );
     }
 
     #[test]
