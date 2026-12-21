@@ -510,6 +510,25 @@ mod tests {
     }
 
     #[test]
+    fn doctype_after_jsx_comment_preserves_following_elements() {
+        let result = crate::test_utils::convert(
+            "{/* hello */}\n<!doctype html>\n<html><body><script>const x = 1;</script><style>p { color: red }</style></body></html>",
+        );
+        assert!(result.code.contains("{/* hello */}"));
+        assert!(!result.code.contains("<!doctype"));
+        assert_eq!(result.scripts.len(), 1);
+        assert_eq!(result.styles.len(), 1);
+    }
+
+    #[test]
+    fn directives_alone_do_not_create_a_fragment() {
+        for input in ["<!doctype html>", r#"<?xml version="1.0"?>"#] {
+            let result = crate::test_utils::convert(input);
+            assert!(!result.code.contains("<Fragment>"), "{}", result.code);
+        }
+    }
+
+    #[test]
     fn doctype_never_reaches_the_output() {
         for input in [
             "<!doctype html>\n<html><body>x</body></html>",
