@@ -28,6 +28,7 @@ oxc_transformer = { workspace = true }
 oxc_sourcemap = { workspace = true }
 
 cow-utils = { workspace = true }
+cssparser = { workspace = true }
 lightningcss = { workspace = true }
 rustc-hash = { workspace = true }
 smallvec = "1.16.3"

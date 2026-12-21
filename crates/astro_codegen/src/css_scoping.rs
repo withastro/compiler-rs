@@ -9,11 +9,13 @@
 
 use std::convert::Infallible;
 
+use cssparser::{BasicParseErrorKind, CowRcStr, ParseError, Parser, ParserState};
+use lightningcss::error::PrinterError;
 use lightningcss::printer::{Printer, PrinterOptions};
 use lightningcss::properties::custom::{TokenList, TokenOrValue};
 use lightningcss::selector::{Combinator, Component, PseudoClass, Selector, SelectorList};
 use lightningcss::stylesheet::{ParserFlags, ParserOptions, StyleSheet};
-use lightningcss::traits::{IntoOwned, ParseWithOptions, ToCss};
+use lightningcss::traits::{AtRuleParser, IntoOwned, ParseWithOptions, ToCss};
 use lightningcss::values::ident::Ident;
 use lightningcss::values::string::CowArcStr;
 use lightningcss::visit_types;
@@ -35,7 +37,7 @@ fn parser_options<'a>() -> ParserOptions<'a> {
 /// Normalize `:global()` custom functions and hoist leading combinators inside them.
 struct GlobalSelectorVisitor;
 
-impl<'i> Visitor<'i> for GlobalSelectorVisitor {
+impl<'i> Visitor<'i, ApplyRule<'i>> for GlobalSelectorVisitor {
     type Error = Infallible;
 
     fn visit_types(&self) -> VisitTypes {
@@ -502,6 +504,71 @@ fn restore_printable_global_universal(css: &str) -> String {
     css.replace(&format!(":{GLOBAL_UNIVERSAL_MARKER_NAME}"), "*")
 }
 
+struct ApplyParser<'i> {
+    css: &'i str,
+}
+
+#[derive(Debug, Clone)]
+struct ApplyRule<'i>(&'i str);
+
+impl<'i> AtRuleParser<'i> for ApplyParser<'i> {
+    type Prelude = &'i str;
+    type AtRule = ApplyRule<'i>;
+    type Error = Infallible;
+
+    fn parse_prelude<'t>(
+        &mut self,
+        name: CowRcStr<'i>,
+        input: &mut Parser<'i, 't>,
+        _: &ParserOptions<'i>,
+    ) -> Result<Self::Prelude, ParseError<'i, Self::Error>> {
+        if name != "apply" {
+            return Err(input.new_error(BasicParseErrorKind::AtRuleInvalid(name)));
+        }
+
+        // Tailwind reads class names here. Printing CSS values can drop the `+`
+        // in `calc(100%+48px)` or split a class at the comma in `var(--s,1)`.
+        // https://github.com/withastro/compiler-rs/issues/207
+        let start = input.state();
+        while input.next_including_whitespace_and_comments().is_ok() {}
+
+        // A block belongs to a different at-rule syntax. Lightning CSS reads
+        // unknown rules from the current position, so rewind the prelude.
+        if self.css.as_bytes().get(input.position().byte_index()) == Some(&b'{') {
+            input.reset(&start);
+            return Err(input.new_error(BasicParseErrorKind::AtRuleInvalid(name)));
+        }
+
+        Ok(input.slice_from(start.position()).trim_ascii())
+    }
+
+    fn rule_without_block(
+        &mut self,
+        prelude: Self::Prelude,
+        _: &ParserState,
+        _: &ParserOptions<'i>,
+        _: bool,
+    ) -> Result<Self::AtRule, ()> {
+        Ok(ApplyRule(prelude))
+    }
+}
+
+impl ToCss for ApplyRule<'_> {
+    fn to_css<W: std::fmt::Write>(&self, dest: &mut Printer<W>) -> Result<(), PrinterError> {
+        dest.write_str("@apply ")?;
+        dest.write_str(self.0)?;
+        dest.write_char(';')
+    }
+}
+
+impl<'i, V: Visitor<'i, Self>> Visit<'i, Self, V> for ApplyRule<'i> {
+    const CHILD_TYPES: VisitTypes = VisitTypes::empty();
+
+    fn visit_children(&mut self, _: &mut V) -> Result<(), V::Error> {
+        Ok(())
+    }
+}
+
 /// Scope CSS selectors.
 ///
 /// Parses the CSS, identifies style rules, transforms their selectors to include
@@ -511,7 +578,7 @@ fn restore_printable_global_universal(css: &str) -> String {
 pub fn scope_css(css: &str, scope: &str, strategy: ScopedStyleStrategy) -> String {
     let options = parser_options();
 
-    let mut stylesheet = match StyleSheet::parse(css, options) {
+    let mut stylesheet = match StyleSheet::parse_with(css, options, &mut ApplyParser { css }) {
         Ok(stylesheet) => stylesheet,
         Err(_) => return css.to_string(),
     };
@@ -542,7 +609,7 @@ struct ScopeVisitor<'a> {
     strategy: ScopedStyleStrategy,
 }
 
-impl<'i> Visitor<'i> for ScopeVisitor<'_> {
+impl<'i> Visitor<'i, ApplyRule<'i>> for ScopeVisitor<'_> {
     type Error = Infallible;
 
     fn visit_types(&self) -> VisitTypes {
@@ -969,6 +1036,38 @@ mod tests {
     // - colors shortened: `blue` → `#00f`, `black` → `#000`, etc.
     // - `rotate(0deg)` → `rotate(0)`
     // - SelectorBuilder may reorder components within compounds
+
+    #[test]
+    fn apply_preserves_arbitrary_values() {
+        let classes =
+            "w-[calc(100%+48px)] [transform:scale(var(--s,1))] w-[env(safe-area-inset-left,1px)]";
+        for end in [";", ""] {
+            let css = scope(&format!(".a {{ @apply {classes}{end} }}"));
+            assert_eq!(
+                css,
+                format!(".a:where(.astro-xxxxxx) {{\n  @apply {classes};\n}}\n")
+            );
+        }
+    }
+
+    #[test]
+    fn apply_keeps_nested_tokens_and_neighboring_rules() {
+        let css = scope(
+            "@tailwind utilities; @media print { .a { @apply content-['a;b']; @apply text-[#E4ECFB]; } } .b { color: blue }",
+        );
+        assert!(css.contains("@tailwind utilities;"), "{css}");
+        assert!(css.contains("@apply content-['a;b'];"), "{css}");
+        assert!(css.contains("@apply text-[#E4ECFB];"), "{css}");
+        assert!(css.contains(".b:where(.astro-xxxxxx)"), "{css}");
+    }
+
+    #[test]
+    fn apply_with_a_block_uses_the_default_parser() {
+        let css = scope(".a { @apply --theme { color: red; } @APPLY foo; }");
+        assert!(css.contains("@apply --theme {"), "{css}");
+        assert!(css.contains("color: red;"), "{css}");
+        assert!(css.contains("@APPLY foo;"), "{css}");
+    }
 
     #[test]
     fn test_class() {
