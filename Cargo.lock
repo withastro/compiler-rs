@@ -87,6 +87,7 @@ name = "astro_codegen"
 version = "0.1.0"
 dependencies = [
  "cow-utils",
+ "cssparser",
  "divan",
  "insta",
  "lightningcss",
