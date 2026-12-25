@@ -470,7 +470,7 @@ impl<'a> AstroCodegen<'a> {
     /// Check if a JSX child has meaningful content (not just whitespace or empty expressions).
     pub(super) fn jsx_child_has_content(child: &JSXChild<'a>) -> bool {
         match child {
-            JSXChild::Text(text) => !text.value.trim().is_empty(),
+            JSXChild::Text(text) => !text.value.trim_ascii().is_empty(),
             JSXChild::ExpressionContainer(expr) => {
                 !matches!(expr.expression, JSXExpression::EmptyExpression(_))
             }
@@ -614,7 +614,7 @@ impl<'a> AstroCodegen<'a> {
                     // This matches the Go compiler's slot child filtering exactly
                     // and avoids passing leading/trailing whitespace through to
                     // framework slot renderers (e.g. Vue's <slot />).
-                    if text.value.trim().is_empty() {
+                    if text.value.trim_ascii().is_empty() {
                         let prev_is_expr =
                             i > 0 && matches!(children[i - 1], JSXChild::ExpressionContainer(_));
                         let next_is_expr = i + 1 < children.len()

@@ -23,6 +23,20 @@ describe('compact/minify', () => {
 		);
 	});
 
+	it('keeps non-breaking spaces around inline elements', async () => {
+		const input = '<p><span>5</span>\u202F<em>kg</em>\u00A0each</p>';
+		assert.ok((await minify(input)).includes(input));
+	});
+
+	it('preserves non-breaking spaces in default slots', () => {
+		for (const compact of [true, false, 'jsx'] as const) {
+			const solo = transform('<Label>\u00A0</Label>', { compact });
+			assert.ok(solo.code.includes('\u00A0'));
+			const units = transform('<Label>{value}\u202F{unit}</Label>', { compact });
+			assert.ok(units.code.includes('${value}\u202F${unit}'));
+		}
+	});
+
 	it('space normalization around text', async () => {
 		assert.ok((await minify('   <p>blah</p>\n\n\n   ')).includes('<p>blah</p>'));
 		assert.ok((await minify('<p>foo <img> bar</p>')).includes('<p>foo <img> bar</p>'));

@@ -103,7 +103,7 @@ pub(super) fn collapse_html(
     let mut result = text.to_string();
 
     // Find leading whitespace extent
-    let leading_len = result.len() - result.trim_start().len();
+    let leading_len = result.len() - result.trim_ascii_start().len();
     if leading_len > 0 {
         let leading = &result[..leading_len];
         let replacement = if leading.contains('\n') { "\n" } else { " " };
@@ -111,7 +111,7 @@ pub(super) fn collapse_html(
     }
 
     // Find trailing whitespace extent
-    let trimmed_end = result.trim_end();
+    let trimmed_end = result.trim_ascii_end();
     let trailing_len = result.len() - trimmed_end.len();
     if trailing_len > 0 {
         let trailing = &result[result.len() - trailing_len..];
@@ -248,6 +248,16 @@ mod tests {
     }
 
     // --- Html mode: text with content ---
+
+    #[test]
+    fn html_preserves_non_ascii_spaces() {
+        assert_eq!(html("\u{202f}"), Some("\u{202f}".to_string()));
+        assert_eq!(html_lone("\u{a0}"), Some("\u{a0}".to_string()));
+        assert_eq!(
+            html("  \u{a0}kg\u{3000}\n"),
+            Some(" \u{a0}kg\u{3000}\n".to_string())
+        );
+    }
 
     #[test]
     fn html_trims_surrounding_whitespace() {
