@@ -1,0 +1,25 @@
+---
+source: crates/astro_codegen/tests/snapshots.rs
+assertion_line: 93
+input_file: crates/astro_codegen/tests/fixtures/_267_slot_nbsp.astro
+---
+import { render as $$render, createComponent as $$createComponent, renderComponent as $$renderComponent, createMetadata as $$createMetadata } from "http://localhost:3000/";
+import Label from "./Label.astro";
+import * as $$module1 from "./Label.astro";
+export const $$metadata = $$createMetadata(import.meta.url, {
+	modules: [{
+		module: $$module1,
+		specifier: "./Label.astro",
+		assert: {}
+	}],
+	hydratedComponents: [],
+	clientOnlyComponents: [],
+	hydrationDirectives: new Set([]),
+	hoisted: []
+});
+const $$Component = $$createComponent(($$result, $$props, $$slots) => {
+	const amount = 5;
+	const unit = "kg";
+	return $$render`${$$renderComponent($$result, "Label", Label, {}, { "default": () => $$render`${amount} ${unit}` })}`;
+}, undefined, undefined);
+export default $$Component;

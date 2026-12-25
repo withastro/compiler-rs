@@ -65,6 +65,12 @@ pub(super) fn has_is_raw_attr(attrs: &[JSXAttributeItem<'_>]) -> bool {
     false
 }
 
+/// Returns true for the characters HTML treats as inter-element whitespace:
+/// space, tab, LF, FF, and CR. Non-breaking spaces are not among them.
+pub(super) fn is_html_whitespace(c: char) -> bool {
+    c.is_ascii_whitespace()
+}
+
 /// Position of a text node relative to its siblings, for Html mode trimming.
 #[derive(Clone, Copy)]
 pub(super) struct TextPosition {
@@ -100,10 +106,12 @@ pub(super) fn collapse_html(
     }
 
     // Text with real content — collapse leading and trailing whitespace.
+    // `str::trim` would also strip U+00A0, U+202F and other non-breaking
+    // spaces, which are content rather than collapsible whitespace.
     let mut result = text.to_string();
 
     // Find leading whitespace extent
-    let leading_len = result.len() - result.trim_start().len();
+    let leading_len = result.len() - result.trim_start_matches(is_html_whitespace).len();
     if leading_len > 0 {
         let leading = &result[..leading_len];
         let replacement = if leading.contains('\n') { "\n" } else { " " };
@@ -111,7 +119,7 @@ pub(super) fn collapse_html(
     }
 
     // Find trailing whitespace extent
-    let trimmed_end = result.trim_end();
+    let trimmed_end = result.trim_end_matches(is_html_whitespace);
     let trailing_len = result.len() - trimmed_end.len();
     if trailing_len > 0 {
         let trailing = &result[result.len() - trailing_len..];

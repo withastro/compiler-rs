@@ -20,6 +20,7 @@ use super::AstroCodegen;
 use super::AwaitDetector;
 use super::escape::escape_double_quotes;
 use super::runtime;
+use super::whitespace::is_html_whitespace;
 use super::{expr_to_string, gen_to_string};
 use crate::options::CompactMode;
 
@@ -470,7 +471,7 @@ impl<'a> AstroCodegen<'a> {
     /// Check if a JSX child has meaningful content (not just whitespace or empty expressions).
     pub(super) fn jsx_child_has_content(child: &JSXChild<'a>) -> bool {
         match child {
-            JSXChild::Text(text) => !text.value.trim().is_empty(),
+            JSXChild::Text(text) => !text.value.chars().all(is_html_whitespace),
             JSXChild::ExpressionContainer(expr) => {
                 !matches!(expr.expression, JSXExpression::EmptyExpression(_))
             }
@@ -614,7 +615,7 @@ impl<'a> AstroCodegen<'a> {
                     // This matches the Go compiler's slot child filtering exactly
                     // and avoids passing leading/trailing whitespace through to
                     // framework slot renderers (e.g. Vue's <slot />).
-                    if text.value.trim().is_empty() {
+                    if text.value.chars().all(is_html_whitespace) {
                         let prev_is_expr =
                             i > 0 && matches!(children[i - 1], JSXChild::ExpressionContainer(_));
                         let next_is_expr = i + 1 < children.len()
