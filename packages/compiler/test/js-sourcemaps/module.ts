@@ -20,7 +20,7 @@ describe('js-sourcemaps/module', () => {
 		assert.deepStrictEqual(output, {
 			source: 'index.astro',
 			line: 8,
-			column: 2,
+			column: 22,
 			name: null,
 		});
 	});

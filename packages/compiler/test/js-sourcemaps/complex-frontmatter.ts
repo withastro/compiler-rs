@@ -38,11 +38,11 @@ const { article } = Astro.props;
 describe('js-sourcemaps/complex-frontmatter', () => {
 	it('tracks getStaticPaths', async () => {
 		const loc = await testJSSourcemap(input, 'getStaticPaths');
-		assert.deepStrictEqual(loc, { source: 'index.astro', line: 13, column: 0, name: null });
+		assert.deepStrictEqual(loc, { source: 'index.astro', line: 13, column: 13, name: null });
 	});
 
 	it('tracks foobar', async () => {
 		const loc = await testJSSourcemap(input, 'foobar');
-		assert.deepStrictEqual(loc, { source: 'index.astro', line: 6, column: 0, name: null });
+		assert.deepStrictEqual(loc, { source: 'index.astro', line: 6, column: 6, name: null });
 	});
 });
