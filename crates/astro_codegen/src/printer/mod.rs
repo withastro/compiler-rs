@@ -567,6 +567,7 @@ impl<'a> AstroCodegen<'a> {
             phase1_sourcemap,
             source_path,
             self.source_text,
+            root.frontmatter.as_ref().map_or(0, |fm| fm.span.end),
         );
 
         // Apply sourcemap mode: inline, both, or external.
@@ -1067,26 +1068,20 @@ impl<'a> AstroCodegen<'a> {
         let raw = &self.source_text[span.start as usize..span.end as usize];
         let raw = raw.trim_end_matches('\n');
 
-        // First line gets the normal span mapping.
-        self.add_source_mapping_for_span(span);
-
-        let mut offset: u32 = 0;
-        let mut first = true;
-        for line in raw.split('\n') {
-            if !first {
-                self.code.print_char('\n');
-                // Map this line to its actual position in the original source.
-                if let Some(ref mut sm) = self.sourcemap_builder {
-                    sm.add_source_mapping_force(self.code.as_bytes(), span.start + offset);
+        let mut start = 0;
+        if let Some(sm) = &mut self.sourcemap_builder {
+            sm.add_source_mapping_for_span(self.code.as_bytes(), span);
+            for end in sourcemap_builder::js_line_breaks(raw) {
+                if end == raw.len() {
+                    break;
                 }
+                self.code.print_str(&raw[start..end]);
+                let pos = span.start + u32::try_from(end).expect("statement exceeds u32");
+                sm.add_source_mapping(self.code.as_bytes(), pos);
+                start = end;
             }
-            first = false;
-            self.code.print_str(line);
-            // +1 for the '\n' delimiter between lines.
-            // Line is a substring of a Span, which is bounded by u32.
-            offset += u32::try_from(line.len()).expect("line length exceeds u32") + 1;
         }
-        self.code.print_char('\n');
+        self.println(&raw[start..]);
     }
 
     fn print_component_wrapper(

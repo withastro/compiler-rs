@@ -10,6 +10,7 @@
 use std::path::Path;
 
 use oxc_span::Span;
+use oxc_syntax::line_terminator::{LineTerminatorSplitter, is_line_terminator};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Sourcemap builder for the Astro codegen pass.
@@ -36,8 +37,8 @@ pub struct AstroSourcemapBuilder<'a> {
     generated_line: u32,
     /// Current generated column (0-indexed, in UTF-16 code units for spec compliance).
     generated_column: u32,
-    /// Last original position we emitted a mapping for (used to deduplicate).
-    last_position: Option<u32>,
+    /// Byte offset and UTF-16 column of the last original position.
+    last_position: Option<(u32, u32)>,
 }
 
 impl<'a> AstroSourcemapBuilder<'a> {
@@ -95,7 +96,10 @@ impl<'a> AstroSourcemapBuilder<'a> {
         name: Option<&str>,
     ) {
         // Deduplicate consecutive mappings to the same original position
-        if self.last_position == Some(original_position) {
+        if self
+            .last_position
+            .is_some_and(|(pos, _)| pos == original_position)
+        {
             return;
         }
 
@@ -117,7 +121,7 @@ impl<'a> AstroSourcemapBuilder<'a> {
             name_id,
         );
 
-        self.last_position = Some(original_position);
+        self.last_position = Some((original_position, original_column));
     }
 
     /// Add a mapping for a `Span`, using the span's start position.
@@ -138,29 +142,17 @@ impl<'a> AstroSourcemapBuilder<'a> {
         };
 
         let line_start = self.line_starts[line];
-        let byte_col = byte_offset - line_start;
-
-        // Check if the segment is pure ASCII for fast path
-        let line_end = byte_offset as usize;
-        let line_start_usize = line_start as usize;
-        let segment = &self.original_source.as_bytes()
-            [line_start_usize..line_end.min(self.original_source.len())];
-
-        let column = if segment.iter().all(u8::is_ascii) {
-            byte_col
-        } else {
-            // Slow path: count UTF-16 code units
-            let segment_str =
-                &self.original_source[line_start_usize..line_end.min(self.original_source.len())];
-            segment_str.encode_utf16().count() as u32
-        };
-
-        (line as u32, column)
+        // Several JS lines can share one Astro line. Only count the new text.
+        let (start, column) = self
+            .last_position
+            .filter(|&(pos, _)| line_start <= pos && pos <= byte_offset)
+            .unwrap_or((line_start, 0));
+        let segment = &self.original_source[start as usize..byte_offset as usize];
+        (line as u32, column + utf16_len(segment))
     }
 
     /// Update `generated_line` and `generated_column` by scanning new bytes in `output`
     /// since the last update.
-    #[expect(clippy::cast_possible_truncation)]
     fn update_generated_line_and_column(&mut self, output: &[u8]) {
         let start = self.last_generated_update;
         if start >= output.len() {
@@ -168,51 +160,15 @@ impl<'a> AstroSourcemapBuilder<'a> {
             return;
         }
 
-        let new_bytes = &output[start..];
-
-        // Find the last newline in the new bytes
-        let mut last_newline_pos = None;
-        let mut newline_count: u32 = 0;
-
-        let mut i = 0;
-        while i < new_bytes.len() {
-            let b = new_bytes[i];
-            if b == b'\n' {
-                newline_count += 1;
-                last_newline_pos = Some(i);
-            } else if b == b'\r' {
-                newline_count += 1;
-                // Handle \r\n as a single newline; advance past the \n
-                if new_bytes.get(i + 1) == Some(&b'\n') {
-                    i += 1;
-                    last_newline_pos = Some(i);
-                } else {
-                    last_newline_pos = Some(i);
-                }
-            }
-            i += 1;
+        let text = std::str::from_utf8(&output[start..]).expect("code buffer is UTF-8");
+        let mut line_start = 0;
+        for end in js_line_breaks(text) {
+            self.generated_line += 1;
+            self.generated_column = 0;
+            line_start = end;
         }
 
-        if let Some(last_nl) = last_newline_pos {
-            self.generated_line += newline_count;
-            // Column is the number of bytes/chars after the last newline
-            let after_last_newline = &new_bytes[last_nl + 1..];
-            if after_last_newline.iter().all(u8::is_ascii) {
-                self.generated_column = after_last_newline.len() as u32;
-            } else {
-                let s = std::str::from_utf8(after_last_newline).unwrap_or("");
-                self.generated_column = s.encode_utf16().count() as u32;
-            }
-        } else {
-            // No newlines — just advance the column
-            if new_bytes.iter().all(u8::is_ascii) {
-                self.generated_column += new_bytes.len() as u32;
-            } else {
-                let s = std::str::from_utf8(new_bytes).unwrap_or("");
-                self.generated_column += s.encode_utf16().count() as u32;
-            }
-        }
-
+        self.generated_column += utf16_len(&text[line_start..]);
         self.last_generated_update = output.len();
     }
 
@@ -235,6 +191,27 @@ impl<'a> AstroSourcemapBuilder<'a> {
     }
 }
 
+#[expect(clippy::cast_possible_truncation)]
+fn utf16_len(text: &str) -> u32 {
+    if text.is_ascii() {
+        text.len() as u32
+    } else {
+        text.encode_utf16().count() as u32
+    }
+}
+
+/// Byte offsets immediately after each JS line terminator, counting CRLF once.
+pub(super) fn js_line_breaks(text: &str) -> impl Iterator<Item = usize> {
+    text.match_indices(is_line_terminator)
+        .filter_map(|(i, sep)| {
+            let end = i + sep.len();
+            if sep == "\r" && text[end..].starts_with('\n') {
+                return None;
+            }
+            Some(end)
+        })
+}
+
 /// Compose two sourcemaps: `final_code → intermediate_code` (phase2) and
 /// `intermediate_code → original_source` (phase1), producing `final_code → original_source`.
 ///
@@ -245,6 +222,7 @@ pub fn remap_sourcemap(
     phase1_map: &oxc_sourcemap::SourceMap,
     source_path: &str,
     source_content: &str,
+    frontmatter_end: (u32, u32),
 ) -> oxc_sourcemap::SourceMap {
     let lookup = phase1_map.generate_lookup_table();
 
@@ -266,11 +244,19 @@ pub fn remap_sourcemap(
                 .and_then(|id| phase1_map.get_name(id))
                 .map(|name| builder.add_name(name));
 
+            // `print_statement` copies frontmatter verbatim, so offsets from the
+            // start of each copied line survive Phase 1.
+            let original_line = original_token.get_src_line();
+            let mut original_col = original_token.get_src_col();
+            if (original_line, original_col) < frontmatter_end {
+                original_col += intermediate_col - original_token.get_dst_col();
+            }
+
             builder.add_token(
                 token.get_dst_line(),
                 token.get_dst_col(),
-                original_token.get_src_line(),
-                original_token.get_src_col(),
+                original_line,
+                original_col,
                 Some(source_id),
                 name_id,
             );
@@ -346,11 +332,19 @@ pub fn compose_sourcemaps(
     phase1_sourcemap: Option<AstroSourcemapBuilder<'_>>,
     source_path: &str,
     source_text: &str,
+    frontmatter_end: u32,
 ) -> Option<oxc_sourcemap::SourceMap> {
     if let (Some(phase2_map), Some(phase1_sm)) = (phase2_map, phase1_sourcemap) {
         let code = final_code;
+        let frontmatter_end = phase1_sm.byte_offset_to_line_column(frontmatter_end);
         let phase1_map = phase1_sm.into_sourcemap();
-        let composed = remap_sourcemap(&phase2_map, &phase1_map, source_path, source_text);
+        let composed = remap_sourcemap(
+            &phase2_map,
+            &phase1_map,
+            source_path,
+            source_text,
+            frontmatter_end,
+        );
 
         // Supplement: carry forward Phase 1 template-literal tokens,
         // but ONLY on lines where the intermediate and final content
@@ -370,8 +364,8 @@ pub fn compose_sourcemaps(
         // For lines that truly differ (reformatted expressions, added
         // parens, etc.), composition (Phase 2 → Phase 1 lookup) already
         // provides correct mappings at AST-node granularity.
-        let inter_lines: Vec<&str> = intermediate_code.lines().collect();
-        let final_lines: Vec<&str> = code.lines().collect();
+        let inter_lines: Vec<&str> = LineTerminatorSplitter::new(intermediate_code).collect();
+        let final_lines: Vec<&str> = LineTerminatorSplitter::new(code).collect();
 
         let inter_template_line = inter_lines
             .iter()

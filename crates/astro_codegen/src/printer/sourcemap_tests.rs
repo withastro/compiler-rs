@@ -1800,6 +1800,12 @@ fn test_sourcemap_indented_frontmatter_column() {
 }
 
 #[test]
+fn test_sourcemap_template_on_frontmatter_line() {
+    let source = "---const x = 1;---<p class={x}/>";
+    assert_tokens_in_bounds(source, &compile_astro_with_sourcemap(source));
+}
+
+#[test]
 fn test_sourcemap_multiline_frontmatter_columns() {
     // Multiple frontmatter variables each at different columns
     let source = "---\nconst a = 1;\nconst b = 2;\n---\n<p>{a} {b}</p>";

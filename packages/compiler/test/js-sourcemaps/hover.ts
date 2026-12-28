@@ -21,7 +21,7 @@ describe('js-sourcemaps/hover', () => {
 		assert.deepStrictEqual(output, {
 			source: 'index.astro',
 			line: 2,
-			column: 4,
+			column: 10,
 			name: null,
 		});
 	});
@@ -33,7 +33,7 @@ describe('js-sourcemaps/hover', () => {
 		assert.deepStrictEqual(output, {
 			source: 'index.astro',
 			line: 5,
-			column: 4,
+			column: 10,
 			name: null,
 		});
 	});
@@ -45,7 +45,7 @@ describe('js-sourcemaps/hover', () => {
 		assert.deepStrictEqual(output, {
 			source: 'index.astro',
 			line: 8,
-			column: 4,
+			column: 10,
 			name: null,
 		});
 	});
